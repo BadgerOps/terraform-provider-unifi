@@ -452,14 +452,40 @@ func validateNetworkModel(ctx context.Context, plan networkResourceModel) error 
 	return nil
 }
 
+// flattenNetworkDHCPGuarding preserves real trusted servers while discarding
+// unused blank UI slots. Unlike the optional generic stringSetValue helper,
+// the required child of a present guarding object must be a known set.
+func flattenNetworkDHCPGuarding(ctx context.Context, guarding *client.DHCPGuarding) (types.Object, diag.Diagnostics) {
+	var diagnostics diag.Diagnostics
+	if guarding == nil {
+		return types.ObjectNull(networkDHCPGuardingAttrTypes()), diagnostics
+	}
+	seen := make(map[string]bool)
+	elements := make([]attr.Value, 0, len(guarding.TrustedDHCPServerIPAddresses))
+	for _, address := range guarding.TrustedDHCPServerIPAddresses {
+		if address == "" || seen[address] {
+			continue
+		}
+		seen[address] = true
+		elements = append(elements, types.StringValue(address))
+	}
+	servers, setDiagnostics := types.SetValue(types.StringType, elements)
+	diagnostics.Append(setDiagnostics...)
+	if diagnostics.HasError() {
+		return types.ObjectNull(networkDHCPGuardingAttrTypes()), diagnostics
+	}
+	value, objectDiagnostics := types.ObjectValueFrom(ctx, networkDHCPGuardingAttrTypes(), networkDHCPGuardingModel{
+		TrustedDHCPServerIPAddresses: servers,
+	})
+	diagnostics.Append(objectDiagnostics...)
+	return value, diagnostics
+}
+
 func (r *networkResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, network *client.Network) {
-	dhcpGuarding := types.ObjectNull(networkDHCPGuardingAttrTypes())
-	if network.DHCPGuarding != nil {
-		guardingModel := networkDHCPGuardingModel{}
-		guardingModel.TrustedDHCPServerIPAddresses, _ = stringSetValue(ctx, network.DHCPGuarding.TrustedDHCPServerIPAddresses)
-		value, diagnostics := types.ObjectValueFrom(ctx, networkDHCPGuardingAttrTypes(), guardingModel)
-		diags.Append(diagnostics...)
-		dhcpGuarding = value
+	dhcpGuarding, guardingDiagnostics := flattenNetworkDHCPGuarding(ctx, network.DHCPGuarding)
+	diags.Append(guardingDiagnostics...)
+	if diags.HasError() {
+		return
 	}
 
 	ipv4Configuration := types.ObjectNull(networkIPv4ConfigurationAttrTypes())
