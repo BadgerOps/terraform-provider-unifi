@@ -2,6 +2,8 @@ package client
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -105,6 +107,9 @@ func (c *Client) UpsertDHCPReservation(ctx context.Context, siteID, macAddress, 
 		request,
 		nil,
 	); err != nil {
+		if holder, ok := fixedIPHolder(err); ok {
+			return nil, fmt.Errorf("update dhcp reservation: the controller won't reserve %s for %s while client %s uses it; disconnect that client or forget it in the controller, then apply again: %w", fixedIPValue, macAddress, holder, err)
+		}
 		return nil, fmt.Errorf("update dhcp reservation: %w", err)
 	}
 
@@ -247,4 +252,25 @@ func (c *Client) DeleteDHCPReservation(ctx context.Context, siteID, macAddress s
 	}
 
 	return nil
+}
+
+// fixedIPHolder recognises api.err.FixedIpAlreadyUsedByClient and returns the
+// MAC of the client that holds the address (meta.mac). The controller refuses
+// to reserve an address another client still uses, for example when a
+// reservation moves to a new MAC while the old device is online with that
+// address. Terraform can't resolve that itself.
+func fixedIPHolder(err error) (string, bool) {
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Message != "api.err.FixedIpAlreadyUsedByClient" {
+		return "", false
+	}
+	var body struct {
+		Meta struct {
+			MAC string `json:"mac"`
+		} `json:"meta"`
+	}
+	if json.Unmarshal([]byte(apiErr.Body), &body) != nil || body.Meta.MAC == "" {
+		return "another client", true
+	}
+	return body.Meta.MAC, true
 }
