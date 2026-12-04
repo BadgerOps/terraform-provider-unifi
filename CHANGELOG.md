@@ -34,6 +34,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ### Fixed
 
+- `unifi_device_port_override` no longer fails an apply with "Provider produced inconsistent result" when the controller is still provisioning the switch: after the write it reads the port back until it shows the written values (up to 30 seconds, once a second), then returns the last read, so a value the controller really kept still shows as a difference.
+
 - Preserve omitted switch port exclusion lists in custom mode, and allow explicit empty port names and exclusion lists to clear their existing values.
 
 - Corrected release mirror bundles to use Terraform's packed filesystem-mirror layout, and added a packaged-provider installation/schema check before publishing.
