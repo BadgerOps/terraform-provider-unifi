@@ -6,6 +6,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Added
 
 - Hardened provider publication by separating read-only artifact construction from the protected `release` environment that holds signing credentials and write permission. Release artifacts cross the boundary through GitHub's digest-verified artifact service, and the secret-bearing job no longer checks out or executes repository scripts.
@@ -33,6 +35,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 - Bumped `github.com/oapi-codegen/runtime` from `1.4.0` to `1.9.1` and `github.com/hashicorp/terraform-plugin-testing` from `1.15.0` to `1.16.0`, with the transitive modules they pull in.
 
 ### Fixed
+
+- `unifi_dhcp_reservation` explains `api.err.FixedIpAlreadyUsedByClient`: the error names the client that holds the address (from the response's `meta.mac`) and says to disconnect or forget it. The controller doesn't reserve an address another client is using, for example when a reservation moves to a new MAC while the old device is still online.
 
 - Preserve omitted switch port exclusion lists in custom mode, and allow explicit empty port names and exclusion lists to clear their existing values.
 
