@@ -34,6 +34,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ### Fixed
 
+- `unifi_dhcp_reservation` explains `api.err.FixedIpAlreadyUsedByClient`: the error names the client that holds the address (from the response's `meta.mac`) and says to disconnect or forget it. The controller doesn't reserve an address another client is using, for example when a reservation moves to a new MAC while the old device is still online.
+
 - Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.
 
 - Preserve omitted switch port exclusion lists in custom mode, and allow explicit empty port names and exclusion lists to clear their existing values.
