@@ -34,6 +34,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ### Fixed
 
+- `unifi_dhcp_reservation` explains `api.err.FixedIpAlreadyUsedByClient`: the error names the client that holds the address (from the response's `meta.mac`) and says to disconnect or forget it. The controller doesn't reserve an address another client is using, for example when a reservation moves to a new MAC while the old device is still online.
+
 - `unifi_device_port_override` no longer fails an apply with "Provider produced inconsistent result" when the controller is still provisioning the switch: after the write it reads the port back until it shows the written values (up to 30 seconds, once a second), then returns the last read, so a value the controller really kept still shows as a difference.
 
 - Preserve omitted switch port exclusion lists in custom mode, and allow explicit empty port names and exclusion lists to clear their existing values.
