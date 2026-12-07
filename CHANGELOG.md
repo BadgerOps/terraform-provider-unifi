@@ -6,6 +6,10 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
