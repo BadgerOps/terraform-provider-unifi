@@ -44,6 +44,10 @@ type Client struct {
 	legacyBaseURL      *url.URL
 	apiKey             string
 	userAgent          string
+	// How long SetDevicePortOverride waits for the controller to show a
+	// written port override, and how often it looks (see settlePortOverride).
+	portSettleTimeout  time.Duration
+	portSettleInterval time.Duration
 }
 
 type apiError struct {
@@ -151,6 +155,8 @@ func New(config Config) (*Client, error) {
 		legacyBaseURL:      legacyBaseURL,
 		apiKey:             config.APIKey,
 		userAgent:          config.UserAgent,
+		portSettleTimeout:  30 * time.Second,
+		portSettleInterval: time.Second,
 	}, nil
 }
 
