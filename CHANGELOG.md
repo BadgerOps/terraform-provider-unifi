@@ -6,6 +6,12 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.
+
+## [0.6.0] - 2026-12-06
+
 ### Added
 
 - Hardened provider publication by separating read-only artifact construction from the protected `release` environment that holds signing credentials and write permission. Release artifacts cross the boundary through GitHub's digest-verified artifact service, and the secret-bearing job no longer checks out or executes repository scripts.
@@ -36,11 +42,11 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 - `unifi_dhcp_reservation` explains `api.err.FixedIpAlreadyUsedByClient`: the error names the client that holds the address (from the response's `meta.mac`) and says to disconnect or forget it. The controller doesn't reserve an address another client is using, for example when a reservation moves to a new MAC while the old device is still online.
 
-- Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.
-
 - Preserve omitted switch port exclusion lists in custom mode, and allow explicit empty port names and exclusion lists to clear their existing values.
 
 - Corrected release mirror bundles to use Terraform's packed filesystem-mirror layout, and added a packaged-provider installation/schema check before publishing.
+
+- Kept `unifi_network`'s `id` and `default` known when planning an in-place update, instead of showing them as known after apply.
 
 ## [0.5.5] - 2026-10-28
 
