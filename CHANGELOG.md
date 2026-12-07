@@ -6,11 +6,26 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+This release collects three community fixes and one behaviour change to `site_id`. It is a drop-in upgrade: no schema version or state migration, and configurations that never change `site_id` plan the same resources as before, with fewer values shown as known after apply.
+
+### Upgrade notes
+
+- **Quieter plans for `unifi_network`** ([#80](https://github.com/BadgerOps/terraform-provider-unifi/pull/80)): an in-place update no longer shows `id` and `default` as known after apply. On a real site this removed about a quarter of the reported changes from a plan.
+- **DHCP guarding state** ([#79](https://github.com/BadgerOps/terraform-provider-unifi/pull/79)): a network whose import or refresh failed because the controller returned blank trusted-server slots reads correctly now. If a previous apply left it tainted or erroring, run `terraform apply -refresh-only` or import it again.
+- **Switch port writes wait for the controller** ([#81](https://github.com/BadgerOps/terraform-provider-unifi/pull/81)): each `unifi_device_port_override` write can now take up to 30 seconds while the switch provisions. Ports of one switch are still written one after another.
+- **Changing `site_id` replaces the object** ([#84](https://github.com/BadgerOps/terraform-provider-unifi/pull/84)): on the ten resources listed under Changed, a `site_id` change now plans destroy and create instead of an in-place update. Review such plans before applying; if you meant to move an object between sites, this is now what happens.
+
+### Changed
+
+- Changing `site_id` now plans a replacement (destroy and create) on `unifi_network`, `unifi_wifi_broadcast`, `unifi_firewall_zone`, `unifi_firewall_policy`, `unifi_firewall_policy_ordering`, `unifi_dhcp_reservation`, `unifi_traffic_matching_list`, `unifi_dns_policy`, `unifi_acl_rule` and `unifi_acl_rule_ordering`, as it already did on the other resources. Before, it planned an in-place update, which sent the object's ID from state to the new site: the controller rejected it, or it changed an object that wasn't the one in state. Configurations that never change `site_id` plan exactly as before. A test now requires `RequiresReplace` on `site_id` for every resource. ([#84](https://github.com/BadgerOps/terraform-provider-unifi/pull/84))
+
 ### Fixed
 
-- Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.
+- Kept `unifi_network`'s `id` and `default` known when planning an in-place update, instead of showing them as known after apply. ([#80](https://github.com/BadgerOps/terraform-provider-unifi/pull/80), thanks Rotonen)
 
-- `unifi_device_port_override` no longer fails an apply with "Provider produced inconsistent result" when the controller is still provisioning the switch: after the write it reads the port back until it shows the written values (up to 30 seconds, once a second), then returns the last read, so a value the controller really kept still shows as a difference.
+- Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute. ([#79](https://github.com/BadgerOps/terraform-provider-unifi/pull/79), thanks snackstation)
+
+- `unifi_device_port_override` no longer fails an apply with "Provider produced inconsistent result" when the controller is still provisioning the switch: after the write it reads the port back until it shows the written values (up to 30 seconds, once a second), then returns the last read, so a value the controller really kept still shows as a difference. ([#81](https://github.com/BadgerOps/terraform-provider-unifi/pull/81), thanks dreh23)
 
 ## [0.6.0] - 2026-12-06
 
@@ -47,8 +62,6 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 - Preserve omitted switch port exclusion lists in custom mode, and allow explicit empty port names and exclusion lists to clear their existing values.
 
 - Corrected release mirror bundles to use Terraform's packed filesystem-mirror layout, and added a packaged-provider installation/schema check before publishing.
-
-- Kept `unifi_network`'s `id` and `default` known when planning an in-place update, instead of showing them as known after apply.
 
 ## [0.5.5] - 2026-10-28
 

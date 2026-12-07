@@ -50,7 +50,7 @@ resource "unifi_firewall_zone" "trusted" {
 
 - `name` (String) Firewall zone name.
 - `network_ids` (Set of String) Network UUIDs attached to the zone.
-- `site_id` (String) Site UUID that owns the firewall zone.
+- `site_id` (String) Site UUID that owns the firewall zone. Changing the site replaces the firewall zone.
 
 ### Read-Only
 

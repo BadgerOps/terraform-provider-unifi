@@ -8,6 +8,8 @@ import (
 	frameworkpath "github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -48,7 +50,8 @@ func (r *aclRuleOrderingResource) Schema(_ context.Context, _ resource.SchemaReq
 			},
 			"site_id": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Site UUID whose ACL rule ordering is managed.",
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "Site UUID whose ACL rule ordering is managed. Changing the site replaces the ordering.",
 			},
 			"ordered_acl_rule_ids": schema.ListAttribute{
 				Required:            true,

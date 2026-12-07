@@ -109,7 +109,7 @@ resource "unifi_firewall_policy" "trusted_to_services" {
 - `ip_version` (String) IP version scope. Supported values: `IPV4`, `IPV6`, `IPV4_AND_IPV6`.
 - `logging_enabled` (Boolean)
 - `name` (String)
-- `site_id` (String) Site UUID that owns the firewall policy.
+- `site_id` (String) Site UUID that owns the firewall policy. Changing the site replaces the firewall policy.
 - `source_zone_id` (String)
 
 ### Optional

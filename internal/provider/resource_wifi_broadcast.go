@@ -199,7 +199,9 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 				},
 			},
 			"site_id": schema.StringAttribute{
-				Required: true,
+				Required:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "Site UUID that owns the WiFi broadcast. Changing the site replaces the WiFi broadcast.",
 			},
 			"type": schema.StringAttribute{
 				Required:            true,

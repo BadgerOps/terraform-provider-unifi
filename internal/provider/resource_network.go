@@ -117,7 +117,9 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"site_id": schema.StringAttribute{
-				Required: true,
+				Required:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "Site UUID that owns the network. Changing the site replaces the network.",
 			},
 			"management": schema.StringAttribute{
 				Required:            true,

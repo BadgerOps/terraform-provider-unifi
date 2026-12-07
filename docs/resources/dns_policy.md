@@ -35,7 +35,7 @@ resource "unifi_dns_policy" "printer" {
 
 - `domain` (String)
 - `enabled` (Boolean)
-- `site_id` (String)
+- `site_id` (String) Site UUID that owns the DNS policy. Changing the site replaces the DNS policy.
 - `type` (String) DNS policy type. Supported values: `A_RECORD`, `AAAA_RECORD`, `CNAME_RECORD`, `MX_RECORD`, `TXT_RECORD`, `SRV_RECORD`, `FORWARD_DOMAIN`.
 
 ### Optional

@@ -54,7 +54,7 @@ resource "unifi_network" "trusted" {
 - `enabled` (Boolean)
 - `management` (String) Network management mode. Supported values: `UNMANAGED`, `GATEWAY`, `SWITCH`.
 - `name` (String)
-- `site_id` (String)
+- `site_id` (String) Site UUID that owns the network. Changing the site replaces the network.
 - `vlan_id` (Number)
 
 ### Optional
