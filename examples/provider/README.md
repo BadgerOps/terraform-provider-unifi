@@ -16,7 +16,7 @@ terraform {
   required_providers {
     unifi = {
       source  = "badgerops/unifi"
-      version = "0.5.5"
+      version = "0.6.0"
     }
   }
 }
