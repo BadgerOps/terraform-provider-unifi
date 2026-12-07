@@ -24,7 +24,7 @@ func TestFlattenNetworkDHCPGuarding(t *testing.T) {
 		absent bool
 	}{
 		{"gateway with blank slots", `{"dhcpGuarding":{"trustedDhcpServerIpAddresses":["192.0.2.1","",""]}}`, []string{"192.0.2.1"}, false},
-		{"multiple real servers and duplicate", `{"dhcpGuarding":{"trustedDhcpServerIpAddresses":["192.0.2.1","","192.0.2.2","192.0.2.1"]}}`, []string{"192.0.2.1","192.0.2.2"}, false},
+		{"multiple real servers and duplicate", `{"dhcpGuarding":{"trustedDhcpServerIpAddresses":["192.0.2.1","","192.0.2.2","192.0.2.1"]}}`, []string{"192.0.2.1", "192.0.2.2"}, false},
 		{"empty slots", `{"dhcpGuarding":{"trustedDhcpServerIpAddresses":["",""]}}`, []string{}, false},
 		{"empty set", `{"dhcpGuarding":{"trustedDhcpServerIpAddresses":[]}}`, []string{}, false},
 		{"absent", `{}`, nil, true},
@@ -83,7 +83,7 @@ func TestNetworkDHCPGuardingWriteState(t *testing.T) {
 	}`), &network); err != nil {
 		t.Fatal(err)
 	}
-	if network.DHCPGuarding == nil || !reflect.DeepEqual(network.DHCPGuarding.TrustedDHCPServerIPAddresses, []string{"192.0.2.1","",""}) {
+	if network.DHCPGuarding == nil || !reflect.DeepEqual(network.DHCPGuarding.TrustedDHCPServerIPAddresses, []string{"192.0.2.1", "", ""}) {
 		t.Fatal("fixture did not decode to the expected raw values")
 	}
 	r := &networkResource{}
