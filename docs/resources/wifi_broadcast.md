@@ -86,7 +86,7 @@ resource "unifi_wifi_broadcast" "staff" {
 - `multicast_to_unicast_conversion_enabled` (Boolean)
 - `name` (String)
 - `security_configuration` (Attributes) (see [below for nested schema](#nestedatt--security_configuration))
-- `site_id` (String)
+- `site_id` (String) Site UUID that owns the WiFi broadcast. Changing the site replaces the WiFi broadcast.
 - `type` (String) Broadcast type. Supported values: `STANDARD`, `IOT_OPTIMIZED`.
 - `uapsd_enabled` (Boolean)
 

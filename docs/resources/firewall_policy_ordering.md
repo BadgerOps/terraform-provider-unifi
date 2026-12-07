@@ -105,7 +105,7 @@ resource "unifi_firewall_policy_ordering" "trusted_to_iot" {
 - `after_system_defined_policy_ids` (List of String) Ordered user-defined firewall policy UUIDs that must run after system-defined policies.
 - `before_system_defined_policy_ids` (List of String) Ordered user-defined firewall policy UUIDs that must run before system-defined policies.
 - `destination_zone_id` (String) Destination firewall zone UUID for the ordering scope.
-- `site_id` (String) Site UUID whose firewall policy ordering is managed.
+- `site_id` (String) Site UUID whose firewall policy ordering is managed. Changing the site replaces the ordering.
 - `source_zone_id` (String) Source firewall zone UUID for the ordering scope.
 
 ### Read-Only

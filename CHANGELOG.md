@@ -6,6 +6,10 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Changed
+
+- Changing `site_id` now plans a replacement (destroy and create) on `unifi_network`, `unifi_wifi_broadcast`, `unifi_firewall_zone`, `unifi_firewall_policy`, `unifi_firewall_policy_ordering`, `unifi_dhcp_reservation`, `unifi_traffic_matching_list`, `unifi_dns_policy`, `unifi_acl_rule` and `unifi_acl_rule_ordering`, as it already did on the other resources. Before, it planned an in-place update, which sent the object's ID from state to the new site: the controller rejected it, or it changed an object that wasn't the one in state. Configurations that never change `site_id` plan exactly as before. A test now requires `RequiresReplace` on `site_id` for every resource.
+
 ### Fixed
 
 - Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.

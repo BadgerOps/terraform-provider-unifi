@@ -32,7 +32,7 @@ resource "unifi_traffic_matching_list" "web_ports" {
 ### Required
 
 - `name` (String)
-- `site_id` (String)
+- `site_id` (String) Site UUID that owns the traffic matching list. Changing the site replaces the traffic matching list.
 - `type` (String) Traffic matching list type. Supported values: `PORTS`, `IPV4_ADDRESSES`, `IPV6_ADDRESSES`.
 
 ### Optional

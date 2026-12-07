@@ -33,7 +33,7 @@ resource "unifi_dhcp_reservation" "printer" {
 
 - `fixed_ip` (String) Reserved IPv4 address to assign when the reservation is enabled.
 - `mac_address` (String) Client MAC address used to locate the reservation target in the controller client database. If the MAC belongs to an adopted UniFi device, the provider can bootstrap the missing configured-client record before updating the reservation.
-- `site_id` (String) Site UUID that owns the reservation.
+- `site_id` (String) Site UUID that owns the reservation. Changing the site replaces the reservation.
 
 ### Optional
 

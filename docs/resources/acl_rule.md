@@ -64,7 +64,7 @@ resource "unifi_acl_rule" "block_iot_dns" {
 - `action` (String) ACL rule action. Supported values: `ALLOW`, `BLOCK`.
 - `enabled` (Boolean)
 - `name` (String)
-- `site_id` (String)
+- `site_id` (String) Site UUID that owns the ACL rule. Changing the site replaces the ACL rule.
 - `type` (String) ACL rule type. Supported values: `IPV4`, `MAC`.
 
 ### Optional

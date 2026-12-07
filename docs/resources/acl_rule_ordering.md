@@ -67,7 +67,7 @@ resource "unifi_acl_rule_ordering" "site" {
 ### Required
 
 - `ordered_acl_rule_ids` (List of String) Ordered ACL rule UUIDs from highest priority to lowest priority.
-- `site_id` (String) Site UUID whose ACL rule ordering is managed.
+- `site_id` (String) Site UUID whose ACL rule ordering is managed. Changing the site replaces the ordering.
 
 ### Read-Only
 

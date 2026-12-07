@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -40,7 +42,8 @@ func (r *firewallPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 			"id": schema.StringAttribute{Computed: true},
 			"site_id": schema.StringAttribute{
 				Required:            true,
-				MarkdownDescription: "Site UUID that owns the firewall policy.",
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "Site UUID that owns the firewall policy. Changing the site replaces the firewall policy.",
 			},
 			"enabled":     schema.BoolAttribute{Required: true},
 			"name":        schema.StringAttribute{Required: true},

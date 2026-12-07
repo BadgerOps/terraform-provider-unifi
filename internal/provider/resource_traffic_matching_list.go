@@ -7,6 +7,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -49,7 +51,9 @@ func (r *trafficMatchingListResource) Schema(_ context.Context, _ resource.Schem
 				Computed: true,
 			},
 			"site_id": schema.StringAttribute{
-				Required: true,
+				Required:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				MarkdownDescription: "Site UUID that owns the traffic matching list. Changing the site replaces the traffic matching list.",
 			},
 			"type": schema.StringAttribute{
 				Required:            true,
