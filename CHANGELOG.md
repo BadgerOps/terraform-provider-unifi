@@ -42,6 +42,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 - Corrected release mirror bundles to use Terraform's packed filesystem-mirror layout, and added a packaged-provider installation/schema check before publishing.
 
+- Kept `unifi_network`'s `id` and `default` known when planning an in-place update, instead of showing them as known after apply.
+
 ## [0.5.5] - 2026-10-28
 
 ### Fixed
