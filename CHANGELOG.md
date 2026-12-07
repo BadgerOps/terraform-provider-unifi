@@ -10,6 +10,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 - Fixed `unifi_network` state conversion for DHCP guarding when the controller returns duplicate blank trusted-server slots. Import and refresh now discard empty slots, deduplicate real addresses, and preserve a known set instead of an unknown required attribute.
 
+- `unifi_device_port_override` no longer fails an apply with "Provider produced inconsistent result" when the controller is still provisioning the switch: after the write it reads the port back until it shows the written values (up to 30 seconds, once a second), then returns the last read, so a value the controller really kept still shows as a difference.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added

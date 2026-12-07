@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // PortOverride is one entry of a switch's legacy `port_overrides` list: the
@@ -149,7 +151,52 @@ func (c *Client) SetDevicePortOverride(ctx context.Context, siteID, mac string, 
 	if err := c.doLegacyRequest(ctx, http.MethodPut, []string{"s", site, "rest", "device", device.ID}, payload, nil); err != nil {
 		return nil, fmt.Errorf("update port overrides of %s: %w", mac, err)
 	}
-	return c.GetDevicePortOverride(ctx, siteID, mac, override.PortIdx)
+	return c.settlePortOverride(ctx, siteID, mac, override)
+}
+
+// settlePortOverride reads the port back until it shows what was written. The
+// controller provisions the switch after the PUT, and a read right after it
+// can still return the old entry; Terraform then fails the apply with
+// "Provider produced inconsistent result" although the change went through.
+// After portSettleTimeout it returns the last read, so a controller that
+// really kept another value still shows up as a diff.
+func (c *Client) settlePortOverride(ctx context.Context, siteID, mac string, written PortOverride) (*PortOverride, error) {
+	deadline := time.Now().Add(c.portSettleTimeout)
+	for {
+		stored, err := c.GetDevicePortOverride(ctx, siteID, mac, written.PortIdx)
+		if err != nil && !IsNotFound(err) {
+			return nil, err
+		}
+		if err == nil && portOverrideShows(stored, written) {
+			return stored, nil
+		}
+		if !time.Now().Before(deadline) {
+			return stored, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(c.portSettleInterval):
+		}
+	}
+}
+
+// portOverrideShows reports whether stored has every field that was written;
+// a field left empty in written wasn't sent, so it isn't compared.
+func portOverrideShows(stored *PortOverride, written PortOverride) bool {
+	switch {
+	case written.Name != nil && (stored.Name == nil || *stored.Name != *written.Name),
+		written.NativeNetworkconfID != "" && stored.NativeNetworkconfID != written.NativeNetworkconfID,
+		written.TaggedVLANMgmt != "" && stored.TaggedVLANMgmt != written.TaggedVLANMgmt:
+		return false
+	case written.ExcludedNetworkconfIDs != nil:
+		want := slices.Clone(written.ExcludedNetworkconfIDs)
+		got := slices.Clone(stored.ExcludedNetworkconfIDs)
+		slices.Sort(want)
+		slices.Sort(got)
+		return slices.Equal(want, got)
+	}
+	return true
 }
 
 // LegacyNetworkIDs maps the integration API's network UUIDs to the legacy
