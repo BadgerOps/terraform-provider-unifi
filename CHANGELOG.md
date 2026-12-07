@@ -6,6 +6,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Added
 
 - Hardened provider publication by separating read-only artifact construction from the protected `release` environment that holds signing credentials and write permission. Release artifacts cross the boundary through GitHub's digest-verified artifact service, and the secret-bearing job no longer checks out or executes repository scripts.
