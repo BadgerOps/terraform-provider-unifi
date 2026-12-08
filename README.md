@@ -162,7 +162,7 @@ terraform {
   required_providers {
     unifi = {
       source = "badgerops/unifi"
-      version = "0.6.0"
+      version = "0.7.0"
     }
   }
 }
@@ -197,7 +197,7 @@ provider_installation {
 Then build the binary in the repo root:
 
 ```bash
-go build -o terraform-provider-unifi_v0.6.0 .
+go build -o terraform-provider-unifi_v0.7.0 .
 ```
 
 ## Filesystem Mirror Installs
@@ -298,8 +298,8 @@ make sync-version
 make check-version-drift
 make docs-generate
 make docs-check
-make release-artifacts VERSION=0.6.0
-make sign-release-artifacts VERSION=0.6.0
+make release-artifacts VERSION=0.7.0
+make sign-release-artifacts VERSION=0.7.0
 make terraform-fmt-check
 make openapi-generate
 make testacc
