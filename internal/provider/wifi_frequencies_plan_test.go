@@ -49,7 +49,7 @@ resource "unifi_wifi_broadcast" "test" {
 }
 `
 
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: config},

@@ -2,7 +2,7 @@ SHELL := /usr/bin/env bash
 
 DOCS_TRACKED_PATHS := docs templates examples/README.md examples/provider examples/resources examples/data-sources
 
-.PHONY: fmt check actionlint shellcheck govulncheck go-mod-tidy-check gofmt-check terraform-fmt terraform-fmt-check vet test build lint tflint openapi-generate openapi-generated-check openapi-check-upstream docs-generate docs-check testacc release-artifacts sign-release-artifacts sync-version check-version-drift
+.PHONY: fmt check actionlint shellcheck govulncheck go-mod-tidy-check gofmt-check terraform-fmt terraform-fmt-check vet test test-unit build lint tflint openapi-generate openapi-generated-check openapi-check-upstream docs-generate docs-check testacc release-artifacts sign-release-artifacts sync-version check-version-drift
 
 fmt:
 	go fmt ./...
@@ -37,6 +37,9 @@ vet:
 
 test:
 	go test ./...
+
+test-unit:
+	go test -short ./...
 
 build:
 	go build ./...

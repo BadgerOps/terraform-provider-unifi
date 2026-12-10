@@ -158,7 +158,7 @@ func TestAccResourceWANSLAImportAndUpdate(t *testing.T) {
 	defer api.Close()
 	api.wanSLAs = []map[string]any{mockWANSLA()}
 	resourceName := "unifi_wan_sla.meo"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -202,7 +202,7 @@ func TestAccResourceWANSLACreate(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	resourceName := "unifi_wan_sla.dns"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(*tfstate.State) error {
 			if n := len(api.wanSLAs); n != 0 {
@@ -247,7 +247,7 @@ func TestAccResourceWANSLACreateWithoutIDSkipsSameNameSLA(t *testing.T) {
 	defer api.Close()
 	api.wanSLAs = []map[string]any{mockWANSLA()}
 	api.wanSLACreateOmitsID = true
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: wanSLAConfig(api, "lte", `
@@ -281,7 +281,7 @@ func TestAccResourceWANSLARemovedFromController(t *testing.T) {
 	defer api.Close()
 	api.wanSLAs = []map[string]any{mockWANSLA()}
 	config := wanSLAConfig(api, "meo", fmt.Sprintf(meoSLABody, 25))
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: config, ResourceName: "unifi_wan_sla.meo", ImportState: true, ImportStateId: api.siteID + "/sla-meo", ImportStatePersist: true},
@@ -317,7 +317,7 @@ func TestResourceWANSLAValidation(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      wanSLAConfig(api, "x", testCase.body),
@@ -336,7 +336,7 @@ func TestResourceWANSLAImportNeedsCompositeID(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	api.wanSLAs = []map[string]any{mockWANSLA()}
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config:        wanSLAConfig(api, "meo", fmt.Sprintf(meoSLABody, 25)),
@@ -358,7 +358,7 @@ func TestAccResourceWANSLAControllerErrors(t *testing.T) {
 		return func() { api.mu.Lock(); api.wanSLAFailMethod = method; api.mu.Unlock() }
 	}
 	imported := wanSLAConfig(api, "meo", fmt.Sprintf(meoSLABody, 25))
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{PreConfig: fail(http.MethodPost), Config: wanSLAConfig(api, "new", fmt.Sprintf(meoSLABody, 25)), ExpectError: regexp.MustCompile("Unable to create WAN SLA")},

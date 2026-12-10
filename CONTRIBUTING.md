@@ -16,7 +16,9 @@ The preferred environment is the pinned Nix development shell:
 nix develop
 ```
 
-Without Nix, install the Go version declared in `go.mod`, Terraform, GNU Make, TFLint, and golangci-lint. The commands used by CI are exposed through the `Makefile`.
+The Nix shell provides Go, GNU Make, TFLint, golangci-lint, and OpenTofu (`tofu`), but does not bundle HashiCorp Terraform (`terraform`) because of BSL licensing constraints in `nixpkgs`. To run Terraform CLI-backed provider tests (`make test` or `make testacc`) inside or outside Nix, install HashiCorp Terraform `1.5.7` via `tfenv` (`tfenv install` reads `.terraform-version`) or another installer on your `PATH`, or point directly to a binary with `TF_ACC_TERRAFORM_PATH`.
+
+Without Nix, install the Go version declared in `go.mod`, HashiCorp Terraform (optional if you only run `make test-unit`), GNU Make, TFLint, and golangci-lint. The commands used by CI are exposed through the `Makefile`.
 
 Create a topic branch in your fork, keep the change focused, and avoid unrelated formatting or generated-file churn.
 
@@ -28,12 +30,23 @@ Do not create a versioned changelog heading, bump provider versions, or modify r
 
 ## Tests and checks
 
+For fast offline feedback without a Terraform binary installed, run pure Go unit tests:
+
+```bash
+make test-unit
+```
+
+`make test-unit` runs `go test -short ./...`, executing pure Go tests across all packages and skipping Terraform CLI-backed provider tests.
+
+To run the full test suite (including mock-controller Terraform CLI tests), ensure HashiCorp Terraform is installed and run `make test`. Test discovery resolves `TF_ACC_TERRAFORM_PATH` automatically when unset by checking `/usr/bin/terraform` first and then searching `PATH` (including `tfenv` shims). Set `TF_ACC_TERRAFORM_PATH=/path/to/terraform` to override discovery explicitly.
+
 Run the checks relevant to your change. The usual local set is:
 
 ```bash
 make gofmt-check
 make check-version-drift
 make vet
+make test-unit
 make test
 make build
 make lint
