@@ -6,6 +6,10 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Changed
+
+- The legacy API reads that every device and setting resource repeated are cached per provider instance (one Terraform command): the site reference, the site's device list, and the network ID map. A plan with ten switch port resources now lists sites and devices once instead of once per resource. Writes never use the cache: a read-modify-write fetches the current device, reads back fresh, and clears the device cache; every network create, update or delete clears the network map, so a network made in the same apply is found. A read that was in flight during a write doesn't store its stale result.
+
 ## [0.7.0] - 2026-12-07
 
 This release collects three community fixes and one behaviour change to `site_id`. It is a drop-in upgrade: no schema version or state migration, and configurations that never change `site_id` plan the same resources as before, with fewer values shown as known after apply.
