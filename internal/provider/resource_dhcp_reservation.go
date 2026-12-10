@@ -58,8 +58,13 @@ func (r *dhcpReservationResource) Schema(_ context.Context, _ resource.SchemaReq
 				MarkdownDescription: "Site UUID that owns the reservation. Changing the site replaces the reservation.",
 			},
 			"mac_address": schema.StringAttribute{
-				Required:            true,
-				MarkdownDescription: "Client MAC address used to locate the reservation target in the controller client database. If the MAC belongs to an adopted UniFi device, the provider can bootstrap the missing configured-client record before updating the reservation.",
+				Required: true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplaceIf(
+					macAddressChanged,
+					"Changing the MAC address (other than its letter case) replaces the reservation.",
+					"Changing the MAC address (other than its letter case) replaces the reservation.",
+				)},
+				MarkdownDescription: "Client MAC address used to locate the reservation target in the controller client database. If the MAC belongs to an adopted UniFi device, the provider can bootstrap the missing configured-client record before updating the reservation. Changing it (other than its letter case) replaces the reservation: the old one is deleted before the new one is created, because the controller refuses a second client holding the same fixed IP (`api.err.DuplicateFixedIP`).",
 			},
 			"fixed_ip": schema.StringAttribute{
 				Required:            true,
@@ -202,6 +207,17 @@ func (r *dhcpReservationResource) writeState(
 
 func dhcpReservationResourceID(siteID, macAddress string) string {
 	return fmt.Sprintf("%s/%s", siteID, normalizeMACAddress(macAddress))
+}
+
+// macAddressChanged makes a MAC change a replacement instead of an in-place update. Update upserts
+// the reservation on the client with the new MAC and leaves the old client holding the fixed IP,
+// which the controller refuses with api.err.DuplicateFixedIP; delete-then-create frees the IP first.
+// A difference only in letter case or surrounding space is the same client and changes nothing.
+func macAddressChanged(_ context.Context, request planmodifier.StringRequest, response *stringplanmodifier.RequiresReplaceIfFuncResponse) {
+	if request.StateValue.IsNull() || request.StateValue.IsUnknown() || request.PlanValue.IsUnknown() {
+		return
+	}
+	response.RequiresReplace = normalizeMACAddress(request.StateValue.ValueString()) != normalizeMACAddress(request.PlanValue.ValueString())
 }
 
 func normalizeMACAddress(macAddress string) string {
