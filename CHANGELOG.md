@@ -6,6 +6,10 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Changed
+
+- Pinned HashiCorp Terraform `1.5.7` (MPL 2.0) and `python3` in the Nix development shell (`flake.nix`), replaced Perl text substitutions in `scripts/generate-docs.sh` and `scripts/sync-version.sh` with Python 3, updated `scripts/generate-docs.sh` and `scripts/testacc.sh` to prefer `terraform` from `PATH`, and updated contributor setup documentation in `CONTRIBUTING.md` and `README.md`.
+
 ## [0.7.0] - 2026-12-07
 
 This release collects three community fixes and one behaviour change to `site_id`. It is a drop-in upgrade: no schema version or state migration, and configurations that never change `site_id` plan the same resources as before, with fewer values shown as known after apply.

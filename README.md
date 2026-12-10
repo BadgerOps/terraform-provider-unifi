@@ -263,7 +263,7 @@ If you use Nix, enter the pinned development shell with:
 nix develop
 ```
 
-The provider supports HashiCorp Terraform `>= 1.5.0`. CI validates the minimum supported release (`1.5.0`) and the maintained release (`1.5.7`). Install `tfenv` in your user environment and run `tfenv install` once; `.terraform-version` selects Terraform `1.5.7` inside and outside the Nix development shell. OpenTofu is also available as `tofu`.
+The provider supports HashiCorp Terraform `>= 1.5.0`. CI validates the minimum supported release (`1.5.0`) and the maintained release (`1.5.7`). The Nix development shell provides HashiCorp Terraform `1.5.7` (matching `.terraform-version`), Python 3, Go, ShellCheck, and the other local check tools out of the box, with OpenTofu also available as `tofu`. Outside Nix, you can install Terraform `1.5.7` directly or via `tfenv` using `.terraform-version`.
 
 If you use `direnv`, the flake also provides `direnv` in the dev shell. A simple local setup is:
 
@@ -285,7 +285,7 @@ Then run:
 direnv allow
 ```
 
-`make testacc` will use `.envrc` when `direnv` is available and will prefer `/usr/bin/terraform` for acceptance runs so the Terraform plugin test framework does not accidentally pick up the OpenTofu compatibility wrapper from the dev shell.
+`make testacc` will use `.envrc` when `direnv` is available and will use the `terraform` binary from `PATH` (falling back to `/usr/bin/terraform`) unless `TF_ACC_TERRAFORM_PATH` is explicitly set.
 
 Useful local commands:
 
