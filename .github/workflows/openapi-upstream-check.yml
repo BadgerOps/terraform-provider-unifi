@@ -68,9 +68,9 @@ jobs:
             "- Package URL: ${PACKAGE_URL}" \
             '' \
             'Suggested next steps:' \
-            '1. Run `./scripts/check-openapi-upstream.sh --save-spec internal/openapi/spec/integration.json` to refresh the snapshot from the same package.' \
-            '2. Update `internal/openapi/spec/manifest.json` with the new upstream metadata and snapshot checksum.' \
-            '3. Run `make openapi-generate`, `make test`, and `make docs-check`.' \
+            "1. Run \`./scripts/check-openapi-upstream.sh --save-spec internal/openapi/spec/integration.json\` to refresh the snapshot from the same package." \
+            "2. Update \`internal/openapi/spec/manifest.json\` with the new upstream metadata and snapshot checksum." \
+            "3. Run \`make openapi-generate\`, \`make test\`, and \`make docs-check\`." \
             '4. Cut a follow-up provider release if the refreshed snapshot changes supported resources or fields.' \
             > "${body_file}"
 
