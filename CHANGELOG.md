@@ -10,6 +10,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 - `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement.
 
+- Fixed `make gofmt-check`, which passed whenever gofmt itself failed: `test -z "$(gofmt -l ...)"` sees no output on an error (a syntax error, or a file list too long for one command line). The check now passes the files through `xargs`, fails on a gofmt error as well as on unformatted files, and lists the files that need formatting.
+
 ## [0.7.0] - 2026-12-07
 
 This release collects three community fixes and one behaviour change to `site_id`. It is a drop-in upgrade: no schema version or state migration, and configurations that never change `site_id` plan the same resources as before, with fewer values shown as known after apply.
