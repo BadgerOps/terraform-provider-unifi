@@ -104,7 +104,8 @@ class CheckOpenAPIUpstreamTests(unittest.TestCase):
                 pass
 
         cls.https_server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ssl_context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
         ssl_context.load_cert_chain(certfile=str(cls.cert_path), keyfile=str(cls.key_path))
         cls.https_server.socket = ssl_context.wrap_socket(cls.https_server.socket, server_side=True)
         cls.https_port = cls.https_server.server_address[1]
