@@ -137,8 +137,7 @@ func (r *firewallPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 			},
 			"index": schema.Int64Attribute{
 				Computed:            true,
-				PlanModifiers:       []planmodifier.Int64{useStateUnlessChanged{attributes: []string{"source_zone_id", "destination_zone_id"}}},
-				MarkdownDescription: "Controller-assigned firewall policy ordering index. Kept from state on in-place changes; unknown when the policy moves to another zone pair, where the controller assigns a new one.",
+				MarkdownDescription: "Controller-assigned firewall policy ordering index: the policy's position within its zone pair. Unknown in the plan of any change, because the controller renumbers a zone pair when one of its policies is created, deleted or moved.",
 			},
 		},
 	}

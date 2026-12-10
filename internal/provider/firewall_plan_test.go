@@ -110,7 +110,7 @@ func TestAccFirewallPlanKeepsKnownValues(t *testing.T) {
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction(policy, plancheck.ResourceActionUpdate),
 					plancheck.ExpectKnownValue(policy, tfjsonpath.New("id"), knownvalue.NotNull()),
-					plancheck.ExpectKnownValue(policy, tfjsonpath.New("index"), knownvalue.NotNull()),
+					plancheck.ExpectUnknownValue(policy, tfjsonpath.New("index")),
 				}},
 			},
 			{
@@ -129,6 +129,91 @@ func TestAccFirewallPlanKeepsKnownValues(t *testing.T) {
 					plancheck.ExpectResourceAction(policy, plancheck.ResourceActionUpdate),
 					plancheck.ExpectKnownValue(policy, tfjsonpath.New("id"), knownvalue.NotNull()),
 					plancheck.ExpectUnknownValue(policy, tfjsonpath.New("index")),
+				}},
+			},
+		},
+	})
+}
+
+// Two policies in one zone pair; the first can be left out.
+func firewallSiblingPolicyConfig(api *mockUniFiAPI, withFirst bool, secondName string) string {
+	first := ""
+	if withFirst {
+		first = `
+resource "unifi_firewall_policy" "first" {
+  site_id             = data.unifi_site.main.id
+  enabled             = true
+  name                = "first"
+  action              = "BLOCK"
+  source_zone_id      = unifi_firewall_zone.a.id
+  destination_zone_id = unifi_firewall_zone.b.id
+  ip_version          = "IPV4"
+  logging_enabled     = false
+}
+`
+	}
+	return siteLookupConfig(api.URL()) + `
+resource "unifi_network" "a" {
+  site_id    = data.unifi_site.main.id
+  management = "UNMANAGED"
+  name       = "a"
+  enabled    = true
+  vlan_id    = 80
+}
+
+resource "unifi_network" "b" {
+  site_id    = data.unifi_site.main.id
+  management = "UNMANAGED"
+  name       = "b"
+  enabled    = true
+  vlan_id    = 81
+}
+
+resource "unifi_firewall_zone" "a" {
+  site_id     = data.unifi_site.main.id
+  name        = "a"
+  network_ids = [unifi_network.a.id]
+}
+
+resource "unifi_firewall_zone" "b" {
+  site_id     = data.unifi_site.main.id
+  name        = "b"
+  network_ids = [unifi_network.b.id]
+}
+` + first + fmt.Sprintf(`
+resource "unifi_firewall_policy" "second" {
+  site_id              = data.unifi_site.main.id
+  enabled              = true
+  name                 = %q
+  action               = "ALLOW"
+  allow_return_traffic = false
+  source_zone_id       = unifi_firewall_zone.a.id
+  destination_zone_id  = unifi_firewall_zone.b.id
+  ip_version           = "IPV4"
+  logging_enabled      = false
+}
+`, secondName)
+}
+
+// The controller renumbers a zone pair when one of its policies is deleted, so
+// a policy updated in the same apply can read back another index than it had.
+// Its plan must not promise the old one, or the apply fails with "inconsistent
+// result after apply" whenever the delete runs first.
+func TestAccFirewallPolicyUpdateWhileSiblingDeleted(t *testing.T) {
+	api := newMockUniFiAPI(t)
+	defer api.Close()
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: firewallSiblingPolicyConfig(api, true, "second")},
+			{
+				Config: firewallSiblingPolicyConfig(api, false, "second-renamed"),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction("unifi_firewall_policy.first", plancheck.ResourceActionDestroy),
+					plancheck.ExpectResourceAction("unifi_firewall_policy.second", plancheck.ResourceActionUpdate),
+					// Terraform may delete "first" before or after this update, so the
+					// plan can't know the index the controller will report.
+					plancheck.ExpectUnknownValue("unifi_firewall_policy.second", tfjsonpath.New("index")),
 				}},
 			},
 		},

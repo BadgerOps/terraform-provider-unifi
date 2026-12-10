@@ -8,7 +8,7 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ### Fixed
 
-- `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show computed IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state; the policy `index` is kept while its source and destination zones stay the same and is unknown when the policy moves to another zone pair, where the controller assigns a new one; the ordering's synthetic `id` is planned from its site and zones.
+- `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show their IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state, and the ordering's synthetic `id` is planned from its site and zones. The policy `index` stays unknown in the plan of a change: it is the policy's position in its zone pair, which the controller renumbers when another policy of the pair is created, deleted or moved in the same apply.
 
 ## [0.7.0] - 2026-12-07
 
