@@ -73,7 +73,7 @@ if [[ ! -f "${MANIFEST_PATH}" ]]; then
   exit 1
 fi
 
-required_tools=(curl python3 sha256sum find mktemp tar)
+required_tools=(curl python3 sha256sum find mktemp tar realpath)
 for tool in "${required_tools[@]}"; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
     echo "required tool not found: ${tool}" >&2
@@ -166,15 +166,36 @@ current_source_package_version="${manifest_fields[2]}"
 current_snapshot_sha256="${manifest_fields[3]}"
 
 firmware_index_file="${work_dir}/firmware-latest.json"
-curl -fsSL -o "${firmware_index_file}" "${packages_url}"
+curl -fsSL --proto =https --proto-redir =https -o "${firmware_index_file}" -- "${packages_url}"
 
 package_fields_output="$(
   python3 - "${firmware_index_file}" "${PLATFORM}" <<'PY'
 import json
 import sys
+from urllib.parse import urlparse
 
 index_path = sys.argv[1]
 platform = sys.argv[2]
+
+ALLOWED_PACKAGE_DOMAINS = ("ubnt.com", "ui.com")
+
+
+def validate_package_url(url: str) -> str:
+    if not url or any(ch in url for ch in ("\r", "\n")):
+        raise SystemExit(f"invalid package URL: {url!r}")
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise SystemExit(f"refusing non-HTTPS package URL: {url}")
+    if parsed.username is not None or parsed.password is not None:
+        raise SystemExit(f"refusing package URL with userinfo: {url}")
+    hostname = (parsed.hostname or "").rstrip(".").lower()
+    if not hostname or not any(
+        hostname == domain or hostname.endswith(f".{domain}")
+        for domain in ALLOWED_PACKAGE_DOMAINS
+    ):
+        raise SystemExit(f"refusing package URL with unallowlisted host: {url}")
+    return url
+
 
 with open(index_path, "r", encoding="utf-8") as fh:
     index = json.load(fh)
@@ -182,8 +203,9 @@ with open(index_path, "r", encoding="utf-8") as fh:
 entries = index.get("_embedded", {}).get("firmware", [])
 for entry in entries:
     if entry.get("platform") == platform:
+        package_url = validate_package_url(entry.get("_links", {}).get("data", {}).get("href", ""))
         print(entry.get("version", "").removeprefix("v"))
-        print(entry.get("_links", {}).get("data", {}).get("href", ""))
+        print(package_url)
         print(entry.get("sha256_checksum", ""))
         break
 else:
@@ -204,7 +226,7 @@ if [[ -z "${latest_package_version}" || -z "${package_url}" || -z "${latest_pack
 fi
 
 package_file="${work_dir}/${PRODUCT}.deb"
-curl -fsSL -o "${package_file}" "${package_url}"
+curl -fsSL --proto =https --proto-redir =https -o "${package_file}" -- "${package_url}"
 
 downloaded_package_sha256="$(sha256sum "${package_file}" | awk '{print $1}')"
 if [[ "${downloaded_package_sha256}" != "${latest_package_sha256}" ]]; then
@@ -216,17 +238,30 @@ extract_dir="${work_dir}/extract"
 mkdir -p "${extract_dir}"
 extract_deb "${package_file}" "${extract_dir}"
 
-integration_path="$(find "${extract_dir}" -path '*/api-docs/integration.json' -print -quit)"
+non_regular_integration_path="$(find "${extract_dir}" -path '*/api-docs/integration.json' ! -type f -print -quit)"
+if [[ -n "${non_regular_integration_path}" ]]; then
+  echo "refusing non-regular api-docs/integration.json entry: ${non_regular_integration_path}" >&2
+  exit 1
+fi
+
+integration_path="$(find "${extract_dir}" -type f -path '*/api-docs/integration.json' -print -quit)"
 snapshot_source="package-version"
 latest_api_version="${latest_package_version%%-*}"
 latest_openapi_version="unknown"
 latest_snapshot_sha256="unavailable"
 
 if [[ -n "${integration_path}" ]]; then
-  latest_snapshot_sha256="$(sha256sum "${integration_path}" | awk '{print $1}')"
+  canonical_extract_dir="$(realpath "${extract_dir}")"
+  canonical_integration_path="$(realpath "${integration_path}")"
+  if [[ ! -f "${integration_path}" || -L "${integration_path}" || "${canonical_integration_path}" != "${canonical_extract_dir}/"* ]]; then
+    echo "refusing api-docs/integration.json outside extract directory: ${integration_path}" >&2
+    exit 1
+  fi
+
+  latest_snapshot_sha256="$(sha256sum "${canonical_integration_path}" | awk '{print $1}')"
 
   mapfile -t spec_fields < <(
-    python3 - "${integration_path}" <<'PY'
+    python3 - "${canonical_integration_path}" <<'PY'
 import json
 import sys
 
@@ -243,7 +278,7 @@ PY
   snapshot_source="packaged-api-docs"
 
   if [[ -n "${SAVE_SPEC_PATH}" ]]; then
-    cp "${integration_path}" "${SAVE_SPEC_PATH}"
+    cp "${canonical_integration_path}" "${SAVE_SPEC_PATH}"
   fi
 elif [[ -n "${SAVE_SPEC_PATH}" ]]; then
   echo "package ${latest_package_version} does not ship api-docs/integration.json; nothing to save" >&2
