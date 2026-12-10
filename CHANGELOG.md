@@ -6,6 +6,11 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Changed
+
+- Removed the unused `internal/translate` package and aligned repository documentation (`README.md`, `internal/openapi/README.md`) with the actual `internal/client` boundary, all three controller API layers (Integration OpenAPI, legacy v1, and Network v2), and the full set of registered resources and data sources.
+- Added `ARCHITECTURE.md` and expanded `CONTRIBUTING.md` with a step-by-step resource and data-source authoring guide and checklist.
+
 ## [0.7.0] - 2026-12-07
 
 This release collects three community fixes and one behaviour change to `site_id`. It is a drop-in upgrade: no schema version or state migration, and configurations that never change `site_id` plan the same resources as before, with fewer values shown as known after apply.
