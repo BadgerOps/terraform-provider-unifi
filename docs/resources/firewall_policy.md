@@ -126,7 +126,7 @@ resource "unifi_firewall_policy" "trusted_to_services" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
-- `index` (Number) Controller-assigned firewall policy ordering index.
+- `index` (Number) Controller-assigned firewall policy ordering index. Kept from state on in-place changes; unknown when the policy moves to another zone pair, where the controller assigns a new one.
 
 <a id="nestedatt--destination_filter"></a>
 ### Nested Schema for `destination_filter`

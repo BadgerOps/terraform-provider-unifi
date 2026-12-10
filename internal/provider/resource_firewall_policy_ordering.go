@@ -50,6 +50,7 @@ func (r *firewallPolicyOrderingResource) Schema(_ context.Context, _ resource.Sc
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{firewallPolicyOrderingIDFromScope{}},
 				MarkdownDescription: "Synthetic resource ID in the form `<site_id>/<source_zone_id>/<destination_zone_id>`.",
 			},
 			"site_id": schema.StringAttribute{

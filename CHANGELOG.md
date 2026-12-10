@@ -6,6 +6,10 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Fixed
+
+- `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show computed IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state; the policy `index` is kept while its source and destination zones stay the same and is unknown when the policy moves to another zone pair, where the controller assigns a new one; the ordering's synthetic `id` is planned from its site and zones.
+
 ## [0.7.0] - 2026-12-07
 
 This release collects three community fixes and one behaviour change to `site_id`. It is a drop-in upgrade: no schema version or state migration, and configurations that never change `site_id` plan the same resources as before, with fewer values shown as known after apply.
