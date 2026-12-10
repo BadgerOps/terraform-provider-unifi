@@ -23,8 +23,12 @@ go-mod-tidy-check:
 	go mod tidy
 	git diff --exit-code -- go.mod go.sum
 
+# Fails when a file needs formatting and when gofmt itself fails: with the old
+# `test -z "$$(gofmt -l ...)"` an error (a syntax error, or "argument list too
+# long") printed nothing and passed.
 gofmt-check:
-	@test -z "$$(gofmt -l $$(find . -name '*.go' -not -path './.git/*' -not -path './.cache/*' -not -path './vendor/*'))"
+	@set -o pipefail; unformatted="$$(find . -name '*.go' -not -path './.git/*' -not -path './vendor/*' -not -path './.cache/*' -print0 | xargs -0 gofmt -l)" || { echo "gofmt failed" >&2; exit 1; }; \
+	if [ -n "$$unformatted" ]; then echo "needs gofmt:" >&2; echo "$$unformatted" >&2; exit 1; fi
 
 terraform-fmt:
 	terraform fmt -recursive examples
