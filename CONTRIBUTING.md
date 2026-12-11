@@ -10,13 +10,13 @@ Thank you for helping improve the UniFi Terraform provider. Bug reports, focused
 
 ## Development setup
 
-The preferred environment is the pinned Nix development shell:
+The preferred environment is the pinned Nix development shell (which includes Go, HashiCorp Terraform `1.5.7`, Python 3, ShellCheck, and the other local check tools):
 
 ```bash
 nix develop
 ```
 
-Without Nix, install the Go version declared in `go.mod`, Terraform, GNU Make, TFLint, and golangci-lint. The commands used by CI are exposed through the `Makefile`.
+Without Nix, install the Go version declared in `go.mod`, Terraform `1.5.7` (matching `.terraform-version`), GNU Make, TFLint, `golangci-lint`, `shellcheck`, and `python3`. The commands used by CI are exposed through the `Makefile`.
 
 Create a topic branch in your fork, keep the change focused, and avoid unrelated formatting or generated-file churn.
 

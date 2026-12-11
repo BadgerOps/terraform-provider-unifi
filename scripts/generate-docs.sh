@@ -38,10 +38,10 @@ export TMPDIR="${BADGEROPS_TMPDIR:-${CACHE_ROOT}/go-tmp}"
 export GOCACHE="${BADGEROPS_GOCACHE:-${CACHE_ROOT}/go-build}"
 export GOMODCACHE="${BADGEROPS_GOMODCACHE:-${CACHE_ROOT}/go-mod}"
 
-if [[ -x /usr/bin/terraform ]]; then
-  export PATH="/usr/bin:${PATH}"
-elif command -v terraform >/dev/null 2>&1 && terraform version 2>/dev/null | grep -q '^Terraform v'; then
+if command -v terraform >/dev/null 2>&1 && terraform version 2>/dev/null | grep -q '^Terraform v'; then
   :
+elif [[ -x /usr/bin/terraform ]] && /usr/bin/terraform version 2>/dev/null | grep -q '^Terraform v'; then
+  export PATH="/usr/bin:${PATH}"
 else
   echo "Terraform CLI not found in PATH; tfplugindocs may download one automatically." >&2
 fi
@@ -89,7 +89,16 @@ EOF
 TF_CLI_CONFIG_FILE="${terraformrc_file}" terraform -chdir="${schema_tmp_dir}" init -backend=false >/dev/null
 TF_CLI_CONFIG_FILE="${terraformrc_file}" terraform -chdir="${schema_tmp_dir}" providers schema -json > "${schema_file}"
 
-perl -0pi -e 's/"registry\.terraform\.io\/badgerops\/unifi"/"unifi"/g' "${schema_file}"
+python3 - "${schema_file}" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_bytes().decode("utf-8")
+path.write_bytes(
+    text.replace('"registry.terraform.io/badgerops/unifi"', '"unifi"').encode("utf-8")
+)
+PY
 
 go run "github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@${TFPLUGINDOCS_VERSION}" generate \
   --provider-dir "${ROOT_DIR}" \
@@ -98,4 +107,11 @@ go run "github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@${TFPLUGINDO
 
 # Keep the generated provider index on a stable markdown EOF shape. tfplugindocs
 # can emit an extra trailing blank line here, which otherwise causes docs drift.
-perl -0pi -e 's/\n*\z/\n\n/s' "${ROOT_DIR}/docs/index.md"
+python3 - "${ROOT_DIR}/docs/index.md" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_bytes().decode("utf-8")
+path.write_bytes((text.rstrip("\n") + "\n\n").encode("utf-8"))
+PY
