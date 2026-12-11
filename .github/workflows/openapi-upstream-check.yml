@@ -28,38 +28,51 @@ jobs:
         if: steps.check.outputs.update_available == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          CURRENT_API_VERSION: ${{ steps.check.outputs.current_api_version }}
+          CURRENT_OPENAPI_VERSION: ${{ steps.check.outputs.current_openapi_version }}
+          CURRENT_SOURCE_PACKAGE_VERSION: ${{ steps.check.outputs.current_source_package_version }}
+          CURRENT_SNAPSHOT_SHA256: ${{ steps.check.outputs.current_snapshot_sha256 }}
+          LATEST_API_VERSION: ${{ steps.check.outputs.latest_api_version }}
+          LATEST_OPENAPI_VERSION: ${{ steps.check.outputs.latest_openapi_version }}
+          LATEST_PACKAGE_VERSION: ${{ steps.check.outputs.latest_package_version }}
+          LATEST_PACKAGE_SHA256: ${{ steps.check.outputs.latest_package_sha256 }}
+          LATEST_SNAPSHOT_SHA256: ${{ steps.check.outputs.latest_snapshot_sha256 }}
+          SNAPSHOT_SOURCE: ${{ steps.check.outputs.snapshot_source }}
+          COMPARISON_FIELDS: ${{ steps.check.outputs.comparison_fields }}
+          PACKAGES_URL: ${{ steps.check.outputs.packages_url }}
+          PACKAGE_URL: ${{ steps.check.outputs.package_url }}
         run: |
-          title="OpenAPI snapshot update available: UniFi Network ${{ steps.check.outputs.latest_api_version }}"
+          title="OpenAPI snapshot update available: UniFi Network ${LATEST_API_VERSION}"
           body_file="$(mktemp)"
-          cat > "${body_file}" <<EOF
-          The weekly upstream check found a newer UniFi Network OpenAPI document than the snapshot currently committed in this repository.
-
-          Current committed snapshot:
-          - API version: \`${{ steps.check.outputs.current_api_version }}\`
-          - OpenAPI version: \`${{ steps.check.outputs.current_openapi_version }}\`
-          - Source package version: \`${{ steps.check.outputs.current_source_package_version }}\`
-          - Snapshot sha256: \`${{ steps.check.outputs.current_snapshot_sha256 }}\`
-
-          Latest upstream package:
-          - API version: \`${{ steps.check.outputs.latest_api_version }}\`
-          - OpenAPI version: \`${{ steps.check.outputs.latest_openapi_version }}\`
-          - Package version: \`${{ steps.check.outputs.latest_package_version }}\`
-          - Package sha256: \`${{ steps.check.outputs.latest_package_sha256 }}\`
-          - Snapshot sha256: \`${{ steps.check.outputs.latest_snapshot_sha256 }}\`
-          - Snapshot source: \`${{ steps.check.outputs.snapshot_source }}\`
-
-          Changed fields: \`${{ steps.check.outputs.comparison_fields }}\`
-
-          Upstream sources:
-          - Firmware index: ${{ steps.check.outputs.packages_url }}
-          - Package URL: ${{ steps.check.outputs.package_url }}
-
-          Suggested next steps:
-          1. Run \`./scripts/check-openapi-upstream.sh --save-spec internal/openapi/spec/integration.json\` to refresh the snapshot from the same package.
-          2. Update \`internal/openapi/spec/manifest.json\` with the new upstream metadata and snapshot checksum.
-          3. Run \`make openapi-generate\`, \`make test\`, and \`make docs-check\`.
-          4. Cut a follow-up provider release if the refreshed snapshot changes supported resources or fields.
-          EOF
+          printf '%s\n' \
+            'The weekly upstream check found a newer UniFi Network OpenAPI document than the snapshot currently committed in this repository.' \
+            '' \
+            'Current committed snapshot:' \
+            "- API version: \`${CURRENT_API_VERSION}\`" \
+            "- OpenAPI version: \`${CURRENT_OPENAPI_VERSION}\`" \
+            "- Source package version: \`${CURRENT_SOURCE_PACKAGE_VERSION}\`" \
+            "- Snapshot sha256: \`${CURRENT_SNAPSHOT_SHA256}\`" \
+            '' \
+            'Latest upstream package:' \
+            "- API version: \`${LATEST_API_VERSION}\`" \
+            "- OpenAPI version: \`${LATEST_OPENAPI_VERSION}\`" \
+            "- Package version: \`${LATEST_PACKAGE_VERSION}\`" \
+            "- Package sha256: \`${LATEST_PACKAGE_SHA256}\`" \
+            "- Snapshot sha256: \`${LATEST_SNAPSHOT_SHA256}\`" \
+            "- Snapshot source: \`${SNAPSHOT_SOURCE}\`" \
+            '' \
+            "Changed fields: \`${COMPARISON_FIELDS}\`" \
+            '' \
+            'Upstream sources:' \
+            "- Firmware index: ${PACKAGES_URL}" \
+            "- Package URL: ${PACKAGE_URL}" \
+            '' \
+            'Suggested next steps:' \
+            "1. Run \`./scripts/check-openapi-upstream.sh --save-spec internal/openapi/spec/integration.json\` to refresh the snapshot from the same package." \
+            "2. Update \`internal/openapi/spec/manifest.json\` with the new upstream metadata and snapshot checksum." \
+            "3. Run \`make openapi-generate\`, \`make test\`, and \`make docs-check\`." \
+            '4. Cut a follow-up provider release if the refreshed snapshot changes supported resources or fields.' \
+            > "${body_file}"
 
           issue_number="$(
             gh issue list \
