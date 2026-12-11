@@ -86,8 +86,8 @@ func checkResourceSchemaInvariants(ctx context.Context, typeName string, resourc
 	if !ok {
 		return fmt.Errorf("%s: id is not a schema.StringAttribute", typeName)
 	}
-	if !hasUseStateForUnknown(ctx, idAttr.PlanModifiers) {
-		return fmt.Errorf("%s: id has no UseStateForUnknown plan modifier", typeName)
+	if !hasKnownIDOnUpdate(ctx, resourceSchema, idAttr.PlanModifiers) {
+		return fmt.Errorf("%s: id does not stay known on in-place updates (missing UseStateForUnknown or equivalent plan modifier)", typeName)
 	}
 
 	if !slices.Contains(keys, "site_id") {
@@ -117,21 +117,49 @@ func checkResourceSchemaInvariants(ctx context.Context, typeName string, resourc
 	return nil
 }
 
-func hasUseStateForUnknown(ctx context.Context, modifiers []planmodifier.String) bool {
-	state := tfsdk.State{Raw: tftypes.NewValue(tftypes.String, "existing-id")}
-	for _, modifier := range modifiers {
-		resp := &planmodifier.StringResponse{PlanValue: types.StringUnknown()}
-		modifier.PlanModifyString(ctx, planmodifier.StringRequest{
-			State:       state,
-			StateValue:  types.StringValue("existing-id"),
-			PlanValue:   types.StringUnknown(),
-			ConfigValue: types.StringNull(),
-		}, resp)
-		if resp.PlanValue.Equal(types.StringValue("existing-id")) {
-			return true
+func hasKnownIDOnUpdate(ctx context.Context, resourceSchema schema.Schema, modifiers []planmodifier.String) bool {
+	objType, ok := resourceSchema.Type().TerraformType(ctx).(tftypes.Object)
+	if !ok {
+		return false
+	}
+
+	stateAttrs := make(map[string]tftypes.Value, len(objType.AttributeTypes))
+	planAttrs := make(map[string]tftypes.Value, len(objType.AttributeTypes))
+	for attrName, attrType := range objType.AttributeTypes {
+		switch {
+		case attrName == "id":
+			stateAttrs[attrName] = tftypes.NewValue(tftypes.String, "existing-id")
+			planAttrs[attrName] = tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
+		case attrType.Is(tftypes.String):
+			val := tftypes.NewValue(tftypes.String, "existing-"+attrName)
+			stateAttrs[attrName] = val
+			planAttrs[attrName] = val
+		default:
+			val := tftypes.NewValue(attrType, nil)
+			stateAttrs[attrName] = val
+			planAttrs[attrName] = val
 		}
 	}
-	return false
+
+	state := tfsdk.State{Schema: resourceSchema, Raw: tftypes.NewValue(objType, stateAttrs)}
+	plan := tfsdk.Plan{Schema: resourceSchema, Raw: tftypes.NewValue(objType, planAttrs)}
+
+	planValue := types.StringUnknown()
+	for _, modifier := range modifiers {
+		resp := &planmodifier.StringResponse{PlanValue: planValue}
+		modifier.PlanModifyString(ctx, planmodifier.StringRequest{
+			State:       state,
+			Plan:        plan,
+			StateValue:  types.StringValue("existing-id"),
+			PlanValue:   planValue,
+			ConfigValue: types.StringNull(),
+		}, resp)
+		if resp.Diagnostics.HasError() {
+			return false
+		}
+		planValue = resp.PlanValue
+	}
+	return !planValue.IsUnknown() && !planValue.IsNull() && planValue.ValueString() != ""
 }
 
 func hasStringRequiresReplace(ctx context.Context, modifiers []planmodifier.String) bool {
