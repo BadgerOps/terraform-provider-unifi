@@ -4,7 +4,7 @@ This directory is the generated-code boundary for the provider.
 
 - `spec/` contains the committed upstream OpenAPI snapshot and manifest metadata.
 - `generated/` contains code produced from that snapshot.
-- `../translate/` is where conversions between generated DTOs and the handwritten Terraform/provider models belong.
+- `../client/` consumes `generated/` directly via `generated.ClientWithResponses` and maps between generated DTOs and handwritten client types using `transcode` in `../client/openapi_helpers.go`.
 
 ## Current Scope
 
@@ -16,7 +16,7 @@ The shipped UniFi Network `10.6.109` OpenAPI document is `3.1.0`, and `oapi-code
 - `overlay.yaml` to downgrade the declared document version to `3.0.3` before generation
 - `resolve-type-name-collisions` to guard against duplicate generated names across component sections
 
-The Terraform provider still uses an explicit translation boundary in `internal/translate/` instead of coupling provider logic directly to generated DTOs.
+`internal/client/` is the boundary that isolates `internal/provider/` from generated OpenAPI DTOs: it calls `internal/openapi/generated` directly and converts payloads to and from handwritten client structs via `transcode` in `internal/client/openapi_helpers.go`, so `internal/provider/` never imports `internal/openapi/generated`. See [`ARCHITECTURE.md`](../../ARCHITECTURE.md) for details.
 
 The regeneration command is:
 
