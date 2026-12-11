@@ -103,7 +103,7 @@ func TestAccResourcePortForward(t *testing.T) {
 	defer api.Close()
 
 	resourceName := "unifi_port_forward.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(_ *tfstate.State) error {
 			api.mu.Lock()
@@ -146,7 +146,7 @@ func TestAccResourcePortForwardRecreatesDeletedRule(t *testing.T) {
 	defer api.Close()
 	config := portForwardTestConfig(api, "3074", "")
 	var originalID string
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: config, ExpectNonEmptyPlan: true,
@@ -172,7 +172,7 @@ func TestAccResourcePortForwardRecreatesDeletedRule(t *testing.T) {
 func TestAccDataSourcePortForward(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: portForwardTestConfig(api, "3074", "") + `
@@ -207,7 +207,7 @@ func TestAccDataSourcePortForwardLookupErrors(t *testing.T) {
 			for _, id := range []string{"first", "second"} {
 				api.portForwards[id] = map[string]any{"_id": id, "name": "duplicate"}
 			}
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps:                    []resource.TestStep{{Config: siteLookupConfig(api.URL()) + "\ndata \"unifi_port_forward\" \"test\" {\nsite_id = data.unifi_site.main.id\n" + tc.selector + "\n}", ExpectError: regexp.MustCompile(tc.message)}},
 			})
@@ -220,7 +220,7 @@ func TestAccResourcePortForwardRejectsInvalidEnums(t *testing.T) {
 		t.Run(attribute, func(t *testing.T) {
 			api := newMockUniFiAPI(t)
 			defer api.Close()
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      portForwardTestConfig(api, "3074", attribute+" = \"invalid\""),
@@ -236,7 +236,7 @@ func TestAccResourcePortForwardRejectsInvalidSource(t *testing.T) {
 		t.Run(source, func(t *testing.T) {
 			api := newMockUniFiAPI(t)
 			defer api.Close()
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps:                    []resource.TestStep{{Config: portForwardTestConfig(api, "3074", fmt.Sprintf("source = %q", source)), ExpectError: regexp.MustCompile("Invalid source")}},
 			})
@@ -248,7 +248,7 @@ func TestAccResourcePortForwardPreservesControllerRestrictions(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	config := portForwardTestConfig(api, "3074", "")
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: config,
@@ -297,7 +297,7 @@ resource "unifi_port_forward" "test" {
   forward_port = %q
 }
 `, values[0], values[1], values[2])
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps:                    []resource.TestStep{{Config: config, ExpectError: regexp.MustCompile("Invalid " + name)}},
 			})
@@ -312,7 +312,7 @@ func TestAccResourcePortForwardRepairsDisabledSourceLimiting(t *testing.T) {
 	ruleOf := func(s *tfstate.State) map[string]any {
 		return api.portForwards[s.RootModule().Resources["unifi_port_forward.test"].Primary.ID]
 	}
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: config,
@@ -348,7 +348,7 @@ func TestAccResourcePortForwardRepairsDisabledSourceLimiting(t *testing.T) {
 func TestAccResourcePortForwardRejectsSourceConflictingWithFirewallGroup(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: portForwardTestConfig(api, "3074", ""),
@@ -372,7 +372,7 @@ func TestAccResourceDHCPReservationBootstrapsNullClientTable(t *testing.T) {
 	defer api.Close()
 	// The existing legacy mock serializes its nil result slice as data:null.
 	clear(api.dhcpReservations["default"])
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: siteLookupConfig(api.URL()) + fmt.Sprintf(`
