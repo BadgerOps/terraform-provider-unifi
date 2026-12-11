@@ -297,11 +297,6 @@ func validateDNSPolicyModel(model dnsPolicyResourceModel, diags *diag.Diagnostic
 	typeValue := model.Type.ValueString()
 	required, ok := dnsPolicyRequiredFields[typeValue]
 	if !ok {
-		diags.AddAttributeError(
-			path.Root("type"),
-			"Invalid DNS policy type",
-			"type must be one of A_RECORD, AAAA_RECORD, CNAME_RECORD, MX_RECORD, TXT_RECORD, SRV_RECORD, or FORWARD_DOMAIN",
-		)
 		return
 	}
 
@@ -344,7 +339,7 @@ func validateDNSRecordFields(model dnsPolicyResourceModel, typeValue string, req
 			}
 			continue
 		}
-		if !field.isNull {
+		if !field.isNull && !field.isEmptyString {
 			diags.AddAttributeError(
 				path.Root(field.name),
 				"Invalid attribute for DNS policy type",

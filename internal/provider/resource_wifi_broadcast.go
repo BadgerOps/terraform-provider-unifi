@@ -32,12 +32,11 @@ var (
 	wifiNetworkTypes     = stringOneOf{"NATIVE", "SPECIFIC"}
 	wifiSecurityTypes    = stringOneOf{"OPEN", "WPA2_PERSONAL", "WPA3_PERSONAL", "WPA2_WPA3_PERSONAL", "WPA2_ENTERPRISE", "WPA2_WPA3_ENTERPRISE", "WPA3_ENTERPRISE"}
 	wifiEncryptionModes  = stringOneOf{"ENHANCED_OPEN", "ENHANCED_OPEN_WITH_TRANSITION"}
-	wifiPMFModes         = stringOneOf{"OPTIONAL", "REQUIRED"}
 	wifiNASIDTypes       = stringOneOf{"DERIVED", "USER_DEFINED"}
 	wifiNASIDSources     = stringOneOf{"DEVICE_MAC_ADDRESS", "DEVICE_NAME", "SITE_NAME", "BSSID"}
 	wifiMACAuthFormats   = stringOneOf{"UPPERCASE_NOT_SEPARATED", "UPPERCASE_DASH_SEPARATED", "UPPERCASE_COLON_SEPARATED", "LOWERCASE_NOT_SEPARATED", "LOWERCASE_COLON_SEPARATED", "LOWERCASE_DASH_SEPARATED"}
 	wifiSecurityModes    = stringOneOf{"DEFAULT", "HIGH_SECURITY_192_BIT"}
-	wifiDeviceFilterType = stringOneOf{"DEVICE_TAGS"}
+	wifiDeviceFilterType = stringOneOf{"DEVICE_TAGS", "DEVICES"}
 	wifiDNSAssistModes   = stringOneOf{"AUTO", "MANUAL"}
 )
 
@@ -265,7 +264,6 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 					},
 					"pmf_mode": schema.StringAttribute{
 						Optional:            true,
-						Validators:          []validator.String{wifiPMFModes},
 						MarkdownDescription: "Protected Management Frames mode. Supported values: `OPTIONAL`, `REQUIRED`. Required for `WPA2_WPA3_PERSONAL` and `WPA2_WPA3_ENTERPRISE`. Setting it for `OPEN` security or for an `IOT_OPTIMIZED` broadcast is deprecated and will be rejected from v0.6.0. `IOT_OPTIMIZED` broadcasts only support `OPEN`, `WPA2_PERSONAL`, and `WPA2_ENTERPRISE`, so mixed/WPA3 modes that need PMF are rejected at plan time.",
 					},
 					"fast_roaming_enabled": schema.BoolAttribute{
@@ -755,7 +753,6 @@ func validateWifiBroadcastModel(ctx context.Context, plan wifiBroadcastResourceM
 
 	broadcastType := plan.Type.ValueString()
 	if broadcastType != "STANDARD" && broadcastType != "IOT_OPTIMIZED" {
-		diags.AddAttributeError(path.Root("type"), "Invalid WiFi broadcast type", "type must be STANDARD or IOT_OPTIMIZED")
 		return
 	}
 
@@ -813,8 +810,6 @@ func validateWifiNetworkObject(ctx context.Context, value types.Object, at path.
 		if network.NetworkID.IsNull() {
 			diags.AddAttributeError(at.AtName("network_id"), "Missing network ID", fmt.Sprintf("%s.network_id is required when %s.type is SPECIFIC", at.String(), at.String()))
 		}
-	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid network type", fmt.Sprintf("%s.type must be NATIVE or SPECIFIC", at.String()))
 	}
 }
 
@@ -844,7 +839,6 @@ func validateWifiBroadcastSecurity(ctx context.Context, broadcastType string, se
 	case "WPA2_ENTERPRISE", "WPA2_WPA3_ENTERPRISE", "WPA3_ENTERPRISE":
 		validateWifiEnterpriseSecurity(broadcastType, security, at, diags)
 	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid security type", "security_configuration.type must be OPEN, WPA2_PERSONAL, WPA3_PERSONAL, WPA2_WPA3_PERSONAL, WPA2_ENTERPRISE, WPA2_WPA3_ENTERPRISE, or WPA3_ENTERPRISE")
 		return
 	}
 
@@ -906,16 +900,6 @@ func validateWifiEnterpriseSecurity(broadcastType string, security wifiSecurityC
 }
 
 func validateWifiSecurityOptionalEnums(security wifiSecurityConfigurationModel, at path.Path, diags *diag.Diagnostics) {
-	validateWifiSecurityMode(security.SecurityMode, at.AtName("security_mode"), diags)
-
-	if isKnownValue(security.Encryption) {
-		if security.Type.ValueString() != "OPEN" {
-			diags.AddAttributeError(at.AtName("encryption"), "Invalid encryption setting", "security_configuration.encryption is only valid when security_configuration.type is OPEN")
-		} else if enc := security.Encryption.ValueString(); enc != "ENHANCED_OPEN" && enc != "ENHANCED_OPEN_WITH_TRANSITION" {
-			diags.AddAttributeError(at.AtName("encryption"), "Invalid encryption mode", "security_configuration.encryption must be ENHANCED_OPEN or ENHANCED_OPEN_WITH_TRANSITION")
-		}
-	}
-
 	if isKnownValue(security.PMFMode) {
 		if pmf := security.PMFMode.ValueString(); pmf != "" && pmf != "OPTIONAL" && pmf != "REQUIRED" {
 			diags.AddAttributeError(at.AtName("pmf_mode"), "Invalid PMF mode", "security_configuration.pmf_mode must be OPTIONAL or REQUIRED")
@@ -984,8 +968,6 @@ func validateWifiDNSAssistanceConfiguration(ctx context.Context, value types.Obj
 		} else if !dnsAssistance.Servers.IsUnknown() && len(dnsAssistance.Servers.Elements()) > 2 {
 			diags.AddAttributeError(at.AtName("servers"), "Too many DNS servers", "dns_assistance_configuration.servers supports at most two DNS servers")
 		}
-	default:
-		diags.AddAttributeError(at.AtName("mode"), "Invalid DNS assistance mode", "dns_assistance_configuration.mode must be AUTO or MANUAL")
 	}
 }
 
@@ -999,11 +981,7 @@ func validateWifiBroadcastingDeviceFilter(ctx context.Context, value types.Objec
 		diags.AddAttributeError(at, "Invalid device filter", "unable to decode broadcasting_device_filter block")
 		return
 	}
-	if deviceFilter.Type.IsUnknown() {
-		return
-	}
-	if deviceFilter.Type.IsNull() || deviceFilter.Type.ValueString() == "" {
-		diags.AddAttributeError(at.AtName("type"), "Invalid device filter type", "broadcasting_device_filter.type must not be empty")
+	if !isKnownValue(deviceFilter.Type) || deviceFilter.Type.ValueString() == "" {
 		return
 	}
 
@@ -1092,13 +1070,6 @@ func wifiBroadcastDeprecations(ctx context.Context, model wifiBroadcastResourceM
 	return deprecations
 }
 
-func validateWifiSecurityMode(value types.String, at path.Path, diags *diag.Diagnostics) {
-	if !isKnownValue(value) || value.ValueString() == "DEFAULT" || value.ValueString() == "HIGH_SECURITY_192_BIT" {
-		return
-	}
-	diags.AddAttributeError(at, "Invalid security mode", "security_configuration.security_mode must be DEFAULT or HIGH_SECURITY_192_BIT")
-}
-
 func isNonEnterpriseSecurityType(value string) bool {
 	switch value {
 	case "OPEN", "WPA2_PERSONAL", "WPA3_PERSONAL", "WPA2_WPA3_PERSONAL":
@@ -1160,24 +1131,6 @@ func validateWifiRadiusConfiguration(ctx context.Context, value types.Object, se
 			validateWifiNASID(nasID, at.AtName("nas_id"), diags)
 		}
 	}
-	validateWifiRadiusMACAuth(ctx, radius.MACAuthenticationConfiguration, at.AtName("mac_authentication_configuration"), diags)
-}
-
-func validateWifiRadiusMACAuth(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
-	if !isKnownValue(value) {
-		return
-	}
-	var macAuth wifiRadiusMACAuthenticationConfigurationModel
-	if objDiags := value.As(ctx, &macAuth, basetypes.ObjectAsOptions{}); objDiags.HasError() {
-		diags.AddAttributeError(at, "Invalid MAC authentication configuration", "unable to decode MAC authentication configuration")
-		return
-	}
-	if !isKnownValue(macAuth.MACAddressFormat) {
-		return
-	}
-	if !stringSliceContains(wifiMACAuthFormats, macAuth.MACAddressFormat.ValueString()) {
-		diags.AddAttributeError(at.AtName("mac_address_format"), "Invalid MAC address format", "unsupported MAC authentication address format")
-	}
 }
 
 func validateWifiNASID(nasID wifiNASIDConfigurationModel, at path.Path, diags *diag.Diagnostics) {
@@ -1188,17 +1141,11 @@ func validateWifiNASID(nasID wifiNASIDConfigurationModel, at path.Path, diags *d
 	case "DERIVED":
 		if nasID.Source.IsNull() || !nasID.Value.IsNull() {
 			diags.AddAttributeError(at, "Invalid NAS-ID configuration", "derived NAS-ID requires source and forbids value")
-			return
-		}
-		if !stringSliceContains(wifiNASIDSources, nasID.Source.ValueString()) {
-			diags.AddAttributeError(at.AtName("source"), "Invalid NAS-ID source", "NAS-ID source must be DEVICE_MAC_ADDRESS, DEVICE_NAME, SITE_NAME, or BSSID")
 		}
 	case "USER_DEFINED":
 		if nasID.Value.IsNull() || !nasID.Source.IsNull() {
 			diags.AddAttributeError(at, "Invalid NAS-ID configuration", "user-defined NAS-ID requires value and forbids source")
 		}
-	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid NAS-ID type", "NAS-ID type must be DERIVED or USER_DEFINED")
 	}
 }
 

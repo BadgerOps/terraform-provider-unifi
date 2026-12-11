@@ -425,8 +425,6 @@ func validateNetworkModel(ctx context.Context, plan networkResourceModel, diags 
 			validateNetworkGateway(plan, diags)
 		case "SWITCH":
 			validateNetworkSwitch(plan, diags)
-		default:
-			diags.AddAttributeError(path.Root("management"), "Invalid network management mode", "management must be one of UNMANAGED, GATEWAY, or SWITCH")
 		}
 	}
 
@@ -549,8 +547,6 @@ func validateNetworkDHCPConfiguration(ctx context.Context, value types.Object, a
 		if dhcp.DHCPServerIPAddresses.IsNull() {
 			diags.AddAttributeError(at.AtName("dhcp_server_ip_addresses"), "Missing required attribute", "dhcp_server_ip_addresses is required when dhcp_configuration.mode is RELAY")
 		}
-	default:
-		diags.AddAttributeError(at.AtName("mode"), "Invalid DHCP mode", "dhcp_configuration.mode must be SERVER or RELAY")
 	}
 }
 

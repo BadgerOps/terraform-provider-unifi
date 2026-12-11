@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/badgerops/terraform-provider-unifi/internal/client"
@@ -83,17 +84,19 @@ func TestValidateWifiRadiusConfigurationEnums(t *testing.T) {
 
 func TestValidateWifiSecurityMode(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
+	attrPath := path.Root("security_configuration").AtName("security_mode")
 	for _, value := range []string{"DEFAULT", "HIGH_SECURITY_192_BIT"} {
-		var diags diag.Diagnostics
-		validateWifiSecurityMode(types.StringValue(value), path.Root("security_configuration").AtName("security_mode"), &diags)
-		if diags.HasError() {
-			t.Fatalf("validateWifiSecurityMode(%q) diagnostics = %v", value, diags)
+		var resp validator.StringResponse
+		wifiSecurityModes.ValidateString(ctx, validator.StringRequest{Path: attrPath, ConfigValue: types.StringValue(value)}, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("wifiSecurityModes(%q) diagnostics = %v", value, resp.Diagnostics)
 		}
 	}
-	var diags diag.Diagnostics
-	validateWifiSecurityMode(types.StringValue("UNKNOWN"), path.Root("security_configuration").AtName("security_mode"), &diags)
-	if !diags.HasError() {
-		t.Fatal("validateWifiSecurityMode(UNKNOWN) diagnostics = nil, want error")
+	var resp validator.StringResponse
+	wifiSecurityModes.ValidateString(ctx, validator.StringRequest{Path: attrPath, ConfigValue: types.StringValue("UNKNOWN")}, &resp)
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("wifiSecurityModes(UNKNOWN) diagnostics = nil, want error")
 	}
 }
 

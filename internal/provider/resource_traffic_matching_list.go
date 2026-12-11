@@ -223,11 +223,6 @@ func validateTrafficMatchingListModel(model trafficMatchingListResourceModel, di
 		}
 	}
 	if target == nil {
-		diags.AddAttributeError(
-			path.Root("type"),
-			"Unsupported traffic matching list type",
-			"Supported traffic matching list types are `PORTS`, `IPV4_ADDRESSES`, and `IPV6_ADDRESSES`.",
-		)
 		return
 	}
 

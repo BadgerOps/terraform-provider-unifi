@@ -189,6 +189,21 @@ func TestDNSPolicyResourceValidateConfig(t *testing.T) {
 		)
 	})
 
+	t.Run("treats empty string in disallowed field as absent", func(t *testing.T) {
+		t.Parallel()
+		diags := runValidateConfig(t, r, dnsPolicyResourceModel{
+			Type:         types.StringValue("CNAME_RECORD"),
+			Enabled:      types.BoolValue(true),
+			Domain:       types.StringValue("alias.example"),
+			TargetDomain: types.StringValue("a.example"),
+			TTLSeconds:   types.Int64Value(60),
+			IPv4Address:  types.StringValue(""),
+		})
+		if diags.HasError() {
+			t.Fatalf("unexpected diagnostics when disallowed field is empty string: %v", diags)
+		}
+	})
+
 	t.Run("skips unknown values safely", func(t *testing.T) {
 		t.Parallel()
 		diags := runValidateConfig(t, r, dnsPolicyResourceModel{
@@ -472,6 +487,148 @@ func TestWifiBroadcastResourceValidateConfigMultiErrorAndWarnings(t *testing.T) 
 	if !strings.Contains(diags.Warnings()[0].Detail(), "pmf_mode") {
 		t.Fatalf("unexpected warning detail: %q", diags.Warnings()[0].Detail())
 	}
+}
+
+func TestWifiBroadcastResourceRegressions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := &wifiBroadcastResource{}
+
+	t.Run("broadcasting_device_filter allows DEVICES", func(t *testing.T) {
+		t.Parallel()
+		var resp validator.StringResponse
+		wifiDeviceFilterType.ValidateString(ctx, validator.StringRequest{
+			Path:        path.Root("broadcasting_device_filter").AtName("type"),
+			ConfigValue: types.StringValue("DEVICES"),
+		}, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("wifiDeviceFilterType rejected DEVICES: %v", resp.Diagnostics)
+		}
+
+		model := wifiStandardPlan(wifiNativeNetwork(t), wifiSecurityWithField(t, "", nil))
+		model.BroadcastingDeviceFilter = objectWith(t, wifiBroadcastingDeviceFilterAttrTypes(), map[string]attr.Value{
+			"type": types.StringValue("DEVICES"),
+		})
+		model.DNSAssistanceConfiguration = types.ObjectNull(wifiDNSAssistanceConfigurationAttrTypes())
+		if diags := runValidateConfig(t, r, model); diags.HasError() {
+			t.Fatalf("unexpected diagnostics for DEVICES device filter: %v", diags)
+		}
+	})
+
+	t.Run("pmf_mode allows empty string and rejects invalid values once", func(t *testing.T) {
+		t.Parallel()
+		model := wifiStandardPlan(wifiNativeNetwork(t), wifiSecurityWithField(t, "pmf_mode", types.StringValue("")))
+		model.BroadcastingDeviceFilter = types.ObjectNull(wifiBroadcastingDeviceFilterAttrTypes())
+		model.DNSAssistanceConfiguration = types.ObjectNull(wifiDNSAssistanceConfigurationAttrTypes())
+		if diags := runValidateConfig(t, r, model); diags.HasError() {
+			t.Fatalf("unexpected diagnostics for empty pmf_mode: %v", diags)
+		}
+
+		invalidModel := wifiStandardPlan(wifiNativeNetwork(t), wifiSecurityWithField(t, "pmf_mode", types.StringValue("BOGUS")))
+		invalidModel.BroadcastingDeviceFilter = types.ObjectNull(wifiBroadcastingDeviceFilterAttrTypes())
+		invalidModel.DNSAssistanceConfiguration = types.ObjectNull(wifiDNSAssistanceConfigurationAttrTypes())
+		diags := runValidateConfig(t, r, invalidModel)
+		if diags.ErrorsCount() != 1 {
+			t.Fatalf("expected 1 error for invalid pmf_mode, got %d: %v", diags.ErrorsCount(), diags)
+		}
+		assertDiagPaths(t, diags, path.Root("security_configuration").AtName("pmf_mode"))
+	})
+}
+
+func TestInvalidEnumNotDuplicatedByValidateConfig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("firewall_policy invalid action and ip_version", func(t *testing.T) {
+		t.Parallel()
+		diags := runValidateConfig(t, &firewallPolicyResource{}, firewallPolicyModel{
+			Enabled:               types.BoolValue(true),
+			Name:                  types.StringValue("bad-enum"),
+			Action:                types.StringValue("BOGUS"),
+			SourceZoneID:          types.StringValue("zone-src"),
+			SourceFilter:          types.ObjectNull(firewallPolicyEndpointFilterAttrTypes()),
+			DestinationZoneID:     types.StringValue("zone-dst"),
+			DestinationFilter:     types.ObjectNull(firewallPolicyEndpointFilterAttrTypes()),
+			IPVersion:             types.StringValue("BOGUS"),
+			ProtocolFilter:        types.ObjectNull(firewallPolicyProtocolFilterAttrTypes()),
+			ConnectionStateFilter: types.SetNull(types.StringType),
+			IPsecFilter:           types.StringValue("BOGUS"),
+			Schedule:              types.ObjectNull(firewallPolicyScheduleAttrTypes()),
+		})
+		if diags.HasError() {
+			t.Fatalf("ValidateConfig duplicated schema validator errors: %v", diags)
+		}
+	})
+
+	t.Run("network invalid management", func(t *testing.T) {
+		t.Parallel()
+		diags := runValidateConfig(t, &networkResource{}, networkResourceModel{
+			Management:        types.StringValue("BOGUS"),
+			Name:              types.StringValue("bad-mgmt"),
+			Enabled:           types.BoolValue(true),
+			VLANID:            types.Int64Value(10),
+			DHCPGuarding:      types.ObjectNull(networkDHCPGuardingAttrTypes()),
+			IPv4Configuration: types.ObjectNull(networkIPv4ConfigurationAttrTypes()),
+		})
+		if diags.HasError() {
+			t.Fatalf("ValidateConfig duplicated schema validator errors: %v", diags)
+		}
+	})
+
+	t.Run("acl_rule invalid action and type", func(t *testing.T) {
+		t.Parallel()
+		diags := runValidateConfig(t, &aclRuleResource{}, aclRuleResourceModel{
+			Type:                 types.StringValue("BOGUS"),
+			Enabled:              types.BoolValue(true),
+			Name:                 types.StringValue("bad-acl"),
+			Action:               types.StringValue("BOGUS"),
+			EnforcingDeviceIDs:   types.SetNull(types.StringType),
+			ProtocolFilter:       types.SetNull(types.StringType),
+			SourceIPFilter:       types.ObjectNull(aclIPFilterAttrTypes()),
+			DestinationIPFilter:  types.ObjectNull(aclIPFilterAttrTypes()),
+			SourceMACFilter:      types.ObjectNull(aclMACFilterAttrTypes()),
+			DestinationMACFilter: types.ObjectNull(aclMACFilterAttrTypes()),
+		})
+		if diags.HasError() {
+			t.Fatalf("ValidateConfig duplicated schema validator errors: %v", diags)
+		}
+	})
+
+	t.Run("dns_policy invalid type", func(t *testing.T) {
+		t.Parallel()
+		diags := runValidateConfig(t, &dnsPolicyResource{}, dnsPolicyResourceModel{
+			Type:    types.StringValue("BOGUS"),
+			Enabled: types.BoolValue(true),
+			Domain:  types.StringValue("app.example"),
+		})
+		if diags.HasError() {
+			t.Fatalf("ValidateConfig duplicated schema validator errors: %v", diags)
+		}
+	})
+
+	t.Run("traffic_matching_list invalid type", func(t *testing.T) {
+		t.Parallel()
+		diags := runValidateConfig(t, &trafficMatchingListResource{}, trafficMatchingListResourceModel{
+			Type:          types.StringValue("BOGUS"),
+			Name:          types.StringValue("bad-list"),
+			Ports:         types.SetNull(types.StringType),
+			IPv4Addresses: types.SetNull(types.StringType),
+			IPv6Addresses: types.SetNull(types.StringType),
+		})
+		if diags.HasError() {
+			t.Fatalf("ValidateConfig duplicated schema validator errors: %v", diags)
+		}
+	})
+
+	t.Run("wifi_broadcast invalid enums", func(t *testing.T) {
+		t.Parallel()
+		network := objectWith(t, wifiNetworkAttrTypes(), map[string]attr.Value{"type": types.StringValue("BOGUS")})
+		model := wifiStandardPlan(network, wifiSecurityWithField(t, "type", types.StringValue("BOGUS")))
+		model.BroadcastingDeviceFilter = types.ObjectNull(wifiBroadcastingDeviceFilterAttrTypes())
+		model.DNSAssistanceConfiguration = types.ObjectNull(wifiDNSAssistanceConfigurationAttrTypes())
+		if diags := runValidateConfig(t, &wifiBroadcastResource{}, model); diags.HasError() {
+			t.Fatalf("ValidateConfig duplicated schema validator errors: %v", diags)
+		}
+	})
 }
 
 func TestWANSLAResourceValidateConfigDecomposed(t *testing.T) {

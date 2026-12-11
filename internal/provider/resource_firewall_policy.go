@@ -430,34 +430,17 @@ func validateFirewallPolicyModel(ctx context.Context, plan firewallPolicyModel, 
 }
 
 func validateFirewallPolicyBase(plan firewallPolicyModel, diags *diag.Diagnostics) {
-	if isKnownValue(plan.Action) {
-		action := plan.Action.ValueString()
-		switch action {
-		case "ALLOW", "BLOCK", "REJECT":
-			if action != "ALLOW" && isKnownValue(plan.AllowReturnTraffic) {
-				diags.AddAttributeError(path.Root("allow_return_traffic"), "Invalid firewall policy configuration", "allow_return_traffic is only valid when action is ALLOW")
-			}
-			if action == "ALLOW" && plan.AllowReturnTraffic.IsNull() {
-				diags.AddAttributeError(path.Root("allow_return_traffic"), "Invalid firewall policy configuration", "allow_return_traffic must be set explicitly when action is ALLOW")
-			}
-		default:
-			diags.AddAttributeError(path.Root("action"), "Invalid firewall policy action", "action must be one of ALLOW, BLOCK, or REJECT")
-		}
+	if !isKnownValue(plan.Action) {
+		return
 	}
-
-	if isKnownValue(plan.IPVersion) {
-		switch plan.IPVersion.ValueString() {
-		case "IPV4", "IPV6", "IPV4_AND_IPV6":
-		default:
-			diags.AddAttributeError(path.Root("ip_version"), "Invalid IP version", "ip_version must be one of IPV4, IPV6, or IPV4_AND_IPV6")
+	switch plan.Action.ValueString() {
+	case "ALLOW":
+		if plan.AllowReturnTraffic.IsNull() {
+			diags.AddAttributeError(path.Root("allow_return_traffic"), "Invalid firewall policy configuration", "allow_return_traffic must be set explicitly when action is ALLOW")
 		}
-	}
-
-	if isKnownValue(plan.IPsecFilter) {
-		switch plan.IPsecFilter.ValueString() {
-		case "MATCH_ENCRYPTED", "MATCH_NOT_ENCRYPTED":
-		default:
-			diags.AddAttributeError(path.Root("ipsec_filter"), "Invalid IPsec filter", "ipsec_filter must be one of MATCH_ENCRYPTED or MATCH_NOT_ENCRYPTED")
+	case "BLOCK", "REJECT":
+		if isKnownValue(plan.AllowReturnTraffic) {
+			diags.AddAttributeError(path.Root("allow_return_traffic"), "Invalid firewall policy configuration", "allow_return_traffic is only valid when action is ALLOW")
 		}
 	}
 }
@@ -487,10 +470,9 @@ func validateFirewallPolicyEndpointFilter(ctx context.Context, side string, valu
 	case "NETWORK":
 		validateFirewallPolicyRequiredSet(model.NetworkIDs, at.AtName("network_ids"), "NETWORK", diags)
 	case "MAC_ADDRESS":
-		if side != "source" {
-			diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy filter", "destination_filter.type cannot be MAC_ADDRESS")
+		if side == "source" {
+			validateFirewallPolicyRequiredSet(model.MACAddresses, at.AtName("mac_addresses"), "MAC_ADDRESS", diags)
 		}
-		validateFirewallPolicyRequiredSet(model.MACAddresses, at.AtName("mac_addresses"), "MAC_ADDRESS", diags)
 	case "IP_ADDRESS":
 		validateFirewallPolicyIPAddressFilter(model, at, diags)
 	case "IPV6_IID":
@@ -507,25 +489,17 @@ func validateFirewallPolicyEndpointFilter(ctx context.Context, side string, valu
 }
 
 func validateFirewallPolicyDestinationEndpointFilter(side string, model firewallPolicyEndpointFilterModel, at path.Path, diags *diag.Diagnostics) {
+	if side != "destination" {
+		return
+	}
 	filterType := model.Type.ValueString()
 	switch filterType {
 	case "DOMAIN":
-		if side != "destination" {
-			diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy filter", "source_filter.type cannot be DOMAIN")
-		}
 		validateFirewallPolicyRequiredSet(model.Domains, at.AtName("domains"), filterType, diags)
 	case "APPLICATION":
-		if side != "destination" {
-			diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy filter", "source_filter.type cannot be APPLICATION")
-		}
 		validateFirewallPolicyRequiredSet(model.ApplicationIDs, at.AtName("application_ids"), filterType, diags)
 	case "APPLICATION_CATEGORY":
-		if side != "destination" {
-			diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy filter", "source_filter.type cannot be APPLICATION_CATEGORY")
-		}
 		validateFirewallPolicyRequiredSet(model.ApplicationCategoryIDs, at.AtName("application_category_ids"), filterType, diags)
-	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy filter", fmt.Sprintf("%s.type %q is not supported", at.String(), filterType))
 	}
 }
 
@@ -601,8 +575,6 @@ func validateFirewallPolicyPortFilter(ctx context.Context, value types.Object, a
 		if !model.TrafficMatchingListID.IsUnknown() && (model.TrafficMatchingListID.IsNull() || model.TrafficMatchingListID.ValueString() == "") {
 			diags.AddAttributeError(at.AtName("traffic_matching_list_id"), "Invalid firewall policy port filter", fmt.Sprintf("%s.traffic_matching_list_id is required when type is TRAFFIC_MATCHING_LIST", at.String()))
 		}
-	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy port filter", fmt.Sprintf("%s.type must be one of PORTS or TRAFFIC_MATCHING_LIST", at.String()))
 	}
 }
 
@@ -627,8 +599,6 @@ func validateFirewallPolicyProtocolFilter(ctx context.Context, value types.Objec
 		validateFirewallPolicyProtocolNumber(model.ProtocolNumber, at.AtName("protocol_number"), diags)
 	case "PRESET":
 		validateFirewallPolicyRequiredString(model.PresetName, at.AtName("preset_name"), "PRESET", diags)
-	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid firewall policy protocol filter", "protocol_filter.type must be one of NAMED_PROTOCOL, PROTOCOL_NUMBER, or PRESET")
 	}
 }
 
@@ -651,10 +621,6 @@ func validateFirewallPolicyProtocolNumber(value types.Int64, at path.Path, diags
 	}
 	if value.IsNull() {
 		diags.AddAttributeError(at, "Invalid firewall policy protocol filter", "protocol_filter.protocol_number is required when protocol_filter.type is PROTOCOL_NUMBER")
-		return
-	}
-	if n := value.ValueInt64(); n < 0 || n > 255 {
-		diags.AddAttributeError(at, "Invalid firewall policy protocol filter", "protocol_filter.protocol_number must be between 0 and 255")
 	}
 }
 
@@ -699,8 +665,6 @@ func validateFirewallPolicyScheduleMode(model firewallPolicyScheduleModel, timeK
 		validateFirewallPolicyRequiredSet(model.RepeatOnDays, at.AtName("repeat_on_days"), "CUSTOM", diags)
 		validateFirewallPolicyRequiredString(model.StartDate, at.AtName("start_date"), "CUSTOM", diags)
 		validateFirewallPolicyRequiredString(model.StopDate, at.AtName("stop_date"), "CUSTOM", diags)
-	default:
-		diags.AddAttributeError(at.AtName("mode"), "Invalid firewall policy schedule", "schedule.mode must be one of EVERY_DAY, EVERY_WEEK, ONE_TIME_ONLY, or CUSTOM")
 	}
 }
 

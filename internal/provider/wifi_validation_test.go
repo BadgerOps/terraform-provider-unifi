@@ -244,14 +244,6 @@ func TestValidateWifiBroadcastModelKnownInvalidStillRejected(t *testing.T) {
 			expected: "broadcasting_device_filter.device_tag_ids must contain at least one device tag id when type is DEVICE_TAGS",
 		},
 		{
-			name: "network type invalid",
-			plan: func(t *testing.T) wifiBroadcastResourceModel {
-				network := objectWith(t, wifiNetworkAttrTypes(), map[string]attr.Value{"type": types.StringValue("BOGUS")})
-				return wifiStandardPlan(network, wifiSecurityWithField(t, "", nil))
-			},
-			expected: "network.type must be NATIVE or SPECIFIC",
-		},
-		{
 			name: "native network with known network_id",
 			plan: func(t *testing.T) wifiBroadcastResourceModel {
 				network := objectWith(t, wifiNetworkAttrTypes(), map[string]attr.Value{
@@ -261,26 +253,6 @@ func TestValidateWifiBroadcastModelKnownInvalidStillRejected(t *testing.T) {
 				return wifiStandardPlan(network, wifiSecurityWithField(t, "", nil))
 			},
 			expected: "network.network_id must not be set when network.type is NATIVE",
-		},
-		{
-			name: "radius nas_id source bogus",
-			plan: func(t *testing.T) wifiBroadcastResourceModel {
-				nasID := objectWith(t, wifiNASIDConfigurationAttrTypes(), map[string]attr.Value{
-					"type":   types.StringValue("DERIVED"),
-					"source": types.StringValue("BOGUS"),
-				})
-				radius := objectWith(t, wifiRadiusConfigurationAttrTypes(), map[string]attr.Value{
-					"profile_id": types.StringValue("00000000-0000-0000-0000-000000000101"),
-					"nas_id":     nasID,
-				})
-				security := objectWith(t, wifiSecurityConfigurationAttrTypes(), map[string]attr.Value{
-					"type":                 types.StringValue("WPA2_ENTERPRISE"),
-					"radius_configuration": radius,
-					"coa_enabled":          types.BoolValue(false),
-				})
-				return wifiStandardPlan(wifiNativeNetwork(t), security)
-			},
-			expected: "NAS-ID source must be DEVICE_MAC_ADDRESS, DEVICE_NAME, SITE_NAME, or BSSID",
 		},
 	}
 

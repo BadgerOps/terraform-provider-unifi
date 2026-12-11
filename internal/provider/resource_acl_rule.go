@@ -361,12 +361,6 @@ func (r *aclRuleResource) expandACLRule(ctx context.Context, plan aclRuleResourc
 }
 
 func validateACLRuleModel(ctx context.Context, plan aclRuleResourceModel, diags *diag.Diagnostics) {
-	if isKnownValue(plan.Action) {
-		if action := plan.Action.ValueString(); action != "ALLOW" && action != "BLOCK" {
-			diags.AddAttributeError(path.Root("action"), "Invalid ACL rule action", "action must be one of ALLOW or BLOCK")
-		}
-	}
-
 	if !isKnownValue(plan.Type) {
 		return
 	}
@@ -376,8 +370,6 @@ func validateACLRuleModel(ctx context.Context, plan aclRuleResourceModel, diags 
 		validateACLIPv4Rule(ctx, plan, diags)
 	case "MAC":
 		validateACLMACRule(ctx, plan, diags)
-	default:
-		diags.AddAttributeError(path.Root("type"), "Invalid ACL rule type", "type must be one of IPV4 or MAC")
 	}
 }
 
@@ -392,7 +384,6 @@ func validateACLIPv4Rule(ctx context.Context, plan aclRuleResourceModel, diags *
 		diags.AddAttributeError(path.Root("destination_mac_filter"), "Invalid attribute for IPV4 ACL rule", "destination_mac_filter is only valid for MAC ACL rules")
 	}
 
-	validateACLProtocolFilter(plan.ProtocolFilter, path.Root("protocol_filter"), diags)
 	validateACLIPFilterObject(ctx, plan.SourceIPFilter, path.Root("source_ip_filter"), diags)
 	validateACLIPFilterObject(ctx, plan.DestinationIPFilter, path.Root("destination_ip_filter"), diags)
 }
@@ -413,14 +404,6 @@ func validateACLMACRule(ctx context.Context, plan aclRuleResourceModel, diags *d
 
 	validateACLMACFilterObject(ctx, plan.SourceMACFilter, path.Root("source_mac_filter"), diags)
 	validateACLMACFilterObject(ctx, plan.DestinationMACFilter, path.Root("destination_mac_filter"), diags)
-}
-
-func validateACLProtocolFilter(value types.Set, at path.Path, diags *diag.Diagnostics) {
-	for _, protocol := range knownStringSetValues(value) {
-		if protocol != "TCP" && protocol != "UDP" {
-			diags.AddAttributeError(at, "Invalid ACL protocol filter", fmt.Sprintf("protocol_filter values must be TCP or UDP; got %q", protocol))
-		}
-	}
 }
 
 func validateACLIPFilterObject(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
@@ -448,8 +431,6 @@ func validateACLIPFilterObject(ctx context.Context, value types.Object, at path.
 		validateACLSetRequired(model.Ports, at.AtName("ports"), "PORTS", diags)
 		validateACLSetForbidden(model.IPAddressesOrSubnets, at.AtName("ip_addresses_or_subnets"), "PORTS", diags)
 		validateACLSetForbidden(model.NetworkIDs, at.AtName("network_ids"), "PORTS", diags)
-	default:
-		diags.AddAttributeError(at.AtName("type"), "Invalid ACL IP filter type", fmt.Sprintf("%s.type must be one of IP_ADDRESSES_OR_SUBNETS, NETWORKS, or PORTS", at.String()))
 	}
 }
 
@@ -479,9 +460,6 @@ func validateACLMACFilterObject(ctx context.Context, value types.Object, at path
 		return
 	}
 
-	if isKnownValue(model.Type) && model.Type.ValueString() != "MAC_ADDRESSES" {
-		diags.AddAttributeError(at.AtName("type"), "Invalid ACL MAC filter type", fmt.Sprintf("%s.type must be MAC_ADDRESSES", at.String()))
-	}
 	if !model.MacAddresses.IsUnknown() && (model.MacAddresses.IsNull() || len(model.MacAddresses.Elements()) == 0) {
 		diags.AddAttributeError(at.AtName("mac_addresses"), "Missing required attribute", fmt.Sprintf("%s.mac_addresses must contain at least one value", at.String()))
 	}
