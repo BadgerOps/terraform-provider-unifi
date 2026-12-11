@@ -12,6 +12,8 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ### Fixed
 
+- `unifi_firewall_policy_ordering`: changing `source_zone_id` or `destination_zone_id` now plans a replacement instead of updating the new zone pair in place, and `Read` now removes the resource from state when the controller returns not found.
+- Kept `id` known during in-place updates (`UseStateForUnknown`) on `unifi_firewall_zone`, `unifi_firewall_policy`, `unifi_firewall_policy_ordering`, `unifi_dhcp_reservation`, `unifi_traffic_matching_list`, `unifi_dns_policy`, `unifi_acl_rule`, and `unifi_acl_rule_ordering`, eliminating spurious `(known after apply)` diffs in downstream resources. Expanded the provider schema invariant test to enforce `UseStateForUnknown` on `id` and `RequiresReplace` on all classified identity attributes across every registered resource.
 - `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement.
 - Fixed `make gofmt-check`, which passed whenever gofmt itself failed: `test -z "$(gofmt -l ...)"` sees no output on an error (a syntax error, or a file list too long for one command line). The check now passes the files through `xargs`, fails on a gofmt error as well as on unformatted files, and lists the files that need formatting.
 

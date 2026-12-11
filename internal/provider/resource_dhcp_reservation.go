@@ -50,6 +50,7 @@ func (r *dhcpReservationResource) Schema(_ context.Context, _ resource.SchemaReq
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				MarkdownDescription: "Composite identifier in the form `<site_id>/<mac_address>`.",
 			},
 			"site_id": schema.StringAttribute{
