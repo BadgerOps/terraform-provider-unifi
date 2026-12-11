@@ -73,7 +73,7 @@ if [[ ! -f "${MANIFEST_PATH}" ]]; then
   exit 1
 fi
 
-required_tools=(curl python3 sha256sum find mktemp tar)
+required_tools=(curl python3 sha256sum find mktemp tar realpath)
 for tool in "${required_tools[@]}"; do
   if ! command -v "${tool}" >/dev/null 2>&1; then
     echo "required tool not found: ${tool}" >&2
@@ -166,10 +166,10 @@ current_source_package_version="${manifest_fields[2]}"
 current_snapshot_sha256="${manifest_fields[3]}"
 
 firmware_index_file="${work_dir}/firmware-latest.json"
-curl -fsSL -o "${firmware_index_file}" "${packages_url}"
+curl -fsSL --proto =https --proto-redir =https -o "${firmware_index_file}" -- "${packages_url}"
 
 package_fields_output="$(
-  python3 - "${firmware_index_file}" "${PLATFORM}" "${FIRMWARE_API_URL}" <<'PY'
+  python3 - "${firmware_index_file}" "${PLATFORM}" <<'PY'
 import json
 import re
 import sys
@@ -177,20 +177,13 @@ from urllib.parse import urlsplit
 
 index_path = sys.argv[1]
 platform = sys.argv[2]
-firmware_api_url = sys.argv[3]
 
-VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+:-]*")
+VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+:~-]*")
 SHA256_RE = re.compile(r"[0-9a-fA-F]{64}")
-URL_RE = re.compile(r"[A-Za-z0-9._+:/?&=%-]+")
+URL_RE = re.compile(r"[A-Za-z0-9._+:/?&=%~-]+")
 
 with open(index_path, "r", encoding="utf-8") as fh:
     index = json.load(fh)
-
-firmware_api_parsed = urlsplit(firmware_api_url)
-allow_loopback_http = (
-    firmware_api_parsed.scheme == "http"
-    and firmware_api_parsed.hostname == "127.0.0.1"
-)
 
 entries = index.get("_embedded", {}).get("firmware", [])
 for entry in entries:
@@ -208,15 +201,12 @@ for entry in entries:
         if not isinstance(raw_url, str) or not URL_RE.fullmatch(raw_url):
             raise SystemExit(f"invalid package_url: {raw_url!r}")
         parsed_url = urlsplit(raw_url)
-        scheme_ok = (
-            parsed_url.scheme == "https"
-            or (
-                allow_loopback_http
-                and parsed_url.scheme == "http"
-                and parsed_url.hostname == "127.0.0.1"
-            )
-        )
-        if not scheme_ok or not parsed_url.hostname or parsed_url.username or parsed_url.password:
+        if (
+            parsed_url.scheme != "https"
+            or not parsed_url.hostname
+            or parsed_url.username is not None
+            or parsed_url.password is not None
+        ):
             raise SystemExit(f"invalid package_url: {raw_url!r}")
 
         if not isinstance(raw_sha256, str) or not SHA256_RE.fullmatch(raw_sha256):
@@ -244,7 +234,7 @@ if [[ -z "${latest_package_version}" || -z "${package_url}" || -z "${latest_pack
 fi
 
 package_file="${work_dir}/${PRODUCT}.deb"
-curl -fsSL -o "${package_file}" "${package_url}"
+curl -fsSL --proto =https --proto-redir =https -o "${package_file}" -- "${package_url}"
 
 downloaded_package_sha256="$(sha256sum "${package_file}" | awk '{print $1}')"
 if [[ "${downloaded_package_sha256}" != "${latest_package_sha256}" ]]; then
@@ -256,22 +246,35 @@ extract_dir="${work_dir}/extract"
 mkdir -p "${extract_dir}"
 extract_deb "${package_file}" "${extract_dir}"
 
-integration_path="$(find "${extract_dir}" -path '*/api-docs/integration.json' -print -quit)"
+non_regular_integration_path="$(find "${extract_dir}" -path '*/api-docs/integration.json' ! -type f -print -quit)"
+if [[ -n "${non_regular_integration_path}" ]]; then
+  echo "refusing non-regular api-docs/integration.json entry: ${non_regular_integration_path}" >&2
+  exit 1
+fi
+
+integration_path="$(find "${extract_dir}" -type f -path '*/api-docs/integration.json' -print -quit)"
 snapshot_source="package-version"
 latest_api_version="${latest_package_version%%-*}"
 latest_openapi_version="unknown"
 latest_snapshot_sha256="unavailable"
 
 if [[ -n "${integration_path}" ]]; then
-  latest_snapshot_sha256="$(sha256sum "${integration_path}" | awk '{print $1}')"
+  canonical_extract_dir="$(realpath "${extract_dir}")"
+  canonical_integration_path="$(realpath "${integration_path}")"
+  if [[ ! -f "${integration_path}" || -L "${integration_path}" || "${canonical_integration_path}" != "${canonical_extract_dir}/"* ]]; then
+    echo "refusing api-docs/integration.json outside extract directory: ${integration_path}" >&2
+    exit 1
+  fi
+
+  latest_snapshot_sha256="$(sha256sum "${canonical_integration_path}" | awk '{print $1}')"
 
   spec_fields_output="$(
-    python3 - "${integration_path}" <<'PY'
+    python3 - "${canonical_integration_path}" <<'PY'
 import json
 import re
 import sys
 
-VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+:-]*")
+VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+:~-]*")
 
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     spec = json.load(fh)
@@ -297,7 +300,7 @@ PY
   snapshot_source="packaged-api-docs"
 
   if [[ -n "${SAVE_SPEC_PATH}" ]]; then
-    cp "${integration_path}" "${SAVE_SPEC_PATH}"
+    cp "${canonical_integration_path}" "${SAVE_SPEC_PATH}"
   fi
 elif [[ -n "${SAVE_SPEC_PATH}" ]]; then
   echo "package ${latest_package_version} does not ship api-docs/integration.json; nothing to save" >&2
