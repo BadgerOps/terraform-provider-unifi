@@ -280,3 +280,31 @@ func TestPortForwardCreateSendsEmptySourceFirewallGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListPortForwards(t *testing.T) {
+	t.Run("happy path", func(t *testing.T) {
+		c := portForwardTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				t.Errorf("method = %s, want GET", r.Method)
+			}
+			_, _ = fmt.Fprint(w, `{"meta":{"rc":"ok"},"data":[{"_id":"pf-1","name":"web","enabled":true,"dst_port":"443","fwd":"192.0.2.10","fwd_port":"443"}]}`)
+		})
+		rules, err := c.ListPortForwards(context.Background(), "11111111-1111-1111-1111-111111111111")
+		if err != nil {
+			t.Fatalf("ListPortForwards() error = %v", err)
+		}
+		if len(rules) != 1 || rules[0].ID != "pf-1" || rules[0].Name != "web" {
+			t.Fatalf("ListPortForwards() = %#v", rules)
+		}
+	})
+
+	t.Run("unknown site returns error", func(t *testing.T) {
+		c := portForwardTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			t.Error("unexpected portforward request for unknown site")
+			w.WriteHeader(http.StatusInternalServerError)
+		})
+		if _, err := c.ListPortForwards(context.Background(), "99999999-9999-9999-9999-999999999999"); err == nil {
+			t.Fatal("ListPortForwards(unknown site) error = nil, want error")
+		}
+	})
+}

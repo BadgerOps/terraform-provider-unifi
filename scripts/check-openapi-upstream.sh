@@ -169,22 +169,62 @@ firmware_index_file="${work_dir}/firmware-latest.json"
 curl -fsSL -o "${firmware_index_file}" "${packages_url}"
 
 package_fields_output="$(
-  python3 - "${firmware_index_file}" "${PLATFORM}" <<'PY'
+  python3 - "${firmware_index_file}" "${PLATFORM}" "${FIRMWARE_API_URL}" <<'PY'
 import json
+import re
 import sys
+from urllib.parse import urlsplit
 
 index_path = sys.argv[1]
 platform = sys.argv[2]
+firmware_api_url = sys.argv[3]
+
+VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+:-]*")
+SHA256_RE = re.compile(r"[0-9a-fA-F]{64}")
+URL_RE = re.compile(r"[A-Za-z0-9._+:/?&=%-]+")
 
 with open(index_path, "r", encoding="utf-8") as fh:
     index = json.load(fh)
 
+firmware_api_parsed = urlsplit(firmware_api_url)
+allow_loopback_http = (
+    firmware_api_parsed.scheme == "http"
+    and firmware_api_parsed.hostname == "127.0.0.1"
+)
+
 entries = index.get("_embedded", {}).get("firmware", [])
 for entry in entries:
     if entry.get("platform") == platform:
-        print(entry.get("version", "").removeprefix("v"))
-        print(entry.get("_links", {}).get("data", {}).get("href", ""))
-        print(entry.get("sha256_checksum", ""))
+        raw_version = entry.get("version")
+        raw_url = entry.get("_links", {}).get("data", {}).get("href")
+        raw_sha256 = entry.get("sha256_checksum")
+
+        if not isinstance(raw_version, str):
+            raise SystemExit(f"invalid latest_package_version: {raw_version!r}")
+        package_version = raw_version.removeprefix("v")
+        if not VERSION_RE.fullmatch(package_version):
+            raise SystemExit(f"invalid latest_package_version: {package_version!r}")
+
+        if not isinstance(raw_url, str) or not URL_RE.fullmatch(raw_url):
+            raise SystemExit(f"invalid package_url: {raw_url!r}")
+        parsed_url = urlsplit(raw_url)
+        scheme_ok = (
+            parsed_url.scheme == "https"
+            or (
+                allow_loopback_http
+                and parsed_url.scheme == "http"
+                and parsed_url.hostname == "127.0.0.1"
+            )
+        )
+        if not scheme_ok or not parsed_url.hostname or parsed_url.username or parsed_url.password:
+            raise SystemExit(f"invalid package_url: {raw_url!r}")
+
+        if not isinstance(raw_sha256, str) or not SHA256_RE.fullmatch(raw_sha256):
+            raise SystemExit(f"invalid latest_package_sha256: {raw_sha256!r}")
+
+        print(package_version)
+        print(raw_url)
+        print(raw_sha256)
         break
 else:
     platforms = ", ".join(sorted({entry.get("platform", "") for entry in entries})) or "none"
@@ -225,18 +265,32 @@ latest_snapshot_sha256="unavailable"
 if [[ -n "${integration_path}" ]]; then
   latest_snapshot_sha256="$(sha256sum "${integration_path}" | awk '{print $1}')"
 
-  mapfile -t spec_fields < <(
+  spec_fields_output="$(
     python3 - "${integration_path}" <<'PY'
 import json
+import re
 import sys
+
+VERSION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+:-]*")
 
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     spec = json.load(fh)
 
-print(spec["info"]["version"])
-print(spec["openapi"])
+info = spec.get("info")
+api_version = info.get("version") if isinstance(info, dict) else None
+openapi_version = spec.get("openapi")
+
+if not isinstance(api_version, str) or not VERSION_RE.fullmatch(api_version):
+    raise SystemExit(f"invalid latest_api_version: {api_version!r}")
+if not isinstance(openapi_version, str) or not VERSION_RE.fullmatch(openapi_version):
+    raise SystemExit(f"invalid latest_openapi_version: {openapi_version!r}")
+
+print(api_version)
+print(openapi_version)
 PY
-  )
+  )"
+
+  mapfile -t spec_fields <<< "${spec_fields_output}"
 
   latest_api_version="${spec_fields[0]}"
   latest_openapi_version="${spec_fields[1]}"

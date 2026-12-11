@@ -54,7 +54,7 @@ func (r *firewallPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 	response.Schema = schema.Schema{
 		MarkdownDescription: "Manage a UniFi firewall policy.",
 		Attributes: map[string]schema.Attribute{
-			"id": schema.StringAttribute{Computed: true},
+			"id": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
@@ -160,7 +160,7 @@ func (r *firewallPolicyResource) Schema(_ context.Context, _ resource.SchemaRequ
 			},
 			"index": schema.Int64Attribute{
 				Computed:            true,
-				MarkdownDescription: "Controller-assigned firewall policy ordering index.",
+				MarkdownDescription: "Controller-assigned firewall policy ordering index: the policy's position within its zone pair. Unknown in the plan of any change, because the controller renumbers a zone pair when one of its policies is created, deleted or moved.",
 			},
 		},
 	}
