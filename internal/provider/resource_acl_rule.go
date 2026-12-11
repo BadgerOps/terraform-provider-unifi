@@ -88,7 +88,8 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		MarkdownDescription: "Manage a UniFi ACL rule. The active nested filter blocks depend on `type`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
-				Computed: true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"site_id": schema.StringAttribute{
 				Required:            true,

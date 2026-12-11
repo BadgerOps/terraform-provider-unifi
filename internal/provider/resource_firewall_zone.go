@@ -45,6 +45,7 @@ func (r *firewallZoneResource) Schema(_ context.Context, _ resource.SchemaReques
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				MarkdownDescription: "Firewall zone UUID.",
 			},
 			"site_id": schema.StringAttribute{

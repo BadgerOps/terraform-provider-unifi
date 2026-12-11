@@ -60,10 +60,12 @@ func (r *firewallPolicyOrderingResource) Schema(_ context.Context, _ resource.Sc
 			},
 			"source_zone_id": schema.StringAttribute{
 				Required:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				MarkdownDescription: "Source firewall zone UUID for the ordering scope.",
 			},
 			"destination_zone_id": schema.StringAttribute{
 				Required:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
 				MarkdownDescription: "Destination firewall zone UUID for the ordering scope.",
 			},
 			"before_system_defined_policy_ids": schema.ListAttribute{
@@ -108,6 +110,11 @@ func (r *firewallPolicyOrderingResource) Read(ctx context.Context, request resou
 		state.DestinationZoneID.ValueString(),
 	)
 	if err != nil {
+		if client.IsNotFound(err) {
+			response.State.RemoveResource(ctx)
+			return
+		}
+
 		response.Diagnostics.AddError("Unable to read firewall policy ordering", err.Error())
 		return
 	}

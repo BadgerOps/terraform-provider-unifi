@@ -48,7 +48,8 @@ func (r *trafficMatchingListResource) Schema(_ context.Context, _ resource.Schem
 		MarkdownDescription: "Manage a UniFi traffic matching list.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
-				Computed: true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"site_id": schema.StringAttribute{
 				Required:            true,
