@@ -47,24 +47,58 @@ if [[ "${mode}" == "check" ]]; then
   done
 fi
 
-perl -0pi -e '
-  s/(source = "badgerops\/unifi"\n      version = ")\d+\.\d+\.\d+(")/${1}'"${version}"'${2}/g;
-  s/(go build -o terraform-provider-unifi_v)\d+\.\d+\.\d+( \.)/${1}'"${version}"'${2}/g;
-  s/(make release-artifacts VERSION=)\d+\.\d+\.\d+/${1}'"${version}"'/g;
-  s/(make sign-release-artifacts VERSION=)\d+\.\d+\.\d+/${1}'"${version}"'/g;
-' README.md
+python3 - "${version}" <<'PY'
+from pathlib import Path
+import re
+import sys
 
-perl -0pi -e '
-  s/(source  = "badgerops\/unifi"\n      version = ")\d+\.\d+\.\d+(")/${1}'"${version}"'${2}/g;
-' examples/basic-site/main.tf
+version = sys.argv[1]
 
-perl -0pi -e '
-  s/(source  = "badgerops\/unifi"\n      version = ")\d+\.\d+\.\d+(")/${1}'"${version}"'${2}/g;
-' examples/provider/provider.tf
 
-perl -0pi -e '
-  s/(source  = "badgerops\/unifi"\n      version = ")\d+\.\d+\.\d+(")/${1}'"${version}"'${2}/g;
-' examples/provider/README.md
+def update_file(path_str: str, patterns: list[tuple[str, str]]) -> None:
+    path = Path(path_str)
+    text = path.read_bytes().decode("utf-8")
+    for pattern, replacement in patterns:
+        text = re.sub(pattern, replacement, text)
+    path.write_bytes(text.encode("utf-8"))
+
+
+update_file(
+    "README.md",
+    [
+        (
+            r'(source = "badgerops/unifi"\n      version = ")\d+\.\d+\.\d+(")',
+            rf"\g<1>{version}\g<2>",
+        ),
+        (
+            r"(go build -o terraform-provider-unifi_v)\d+\.\d+\.\d+( \.)",
+            rf"\g<1>{version}\g<2>",
+        ),
+        (
+            r"(make release-artifacts VERSION=)\d+\.\d+\.\d+",
+            rf"\g<1>{version}",
+        ),
+        (
+            r"(make sign-release-artifacts VERSION=)\d+\.\d+\.\d+",
+            rf"\g<1>{version}",
+        ),
+    ],
+)
+
+example_pattern = [
+    (
+        r'(source  = "badgerops/unifi"\n      version = ")\d+\.\d+\.\d+(")',
+        rf"\g<1>{version}\g<2>",
+    ),
+]
+
+for example_file in (
+    "examples/basic-site/main.tf",
+    "examples/provider/provider.tf",
+    "examples/provider/README.md",
+):
+    update_file(example_file, example_pattern)
+PY
 
 if [[ "${mode}" == "check" ]]; then
   changed=0
