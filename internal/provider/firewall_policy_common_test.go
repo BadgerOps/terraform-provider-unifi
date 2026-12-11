@@ -338,16 +338,17 @@ func TestBuildFirewallPolicyStateModelComplex(t *testing.T) {
 func TestValidateFirewallPolicyBaseRequiresAllowReturnTrafficForAllow(t *testing.T) {
 	t.Parallel()
 
-	err := validateFirewallPolicyBase(firewallPolicyModel{
+	var diags diag.Diagnostics
+	validateFirewallPolicyBase(firewallPolicyModel{
 		Action:             types.StringValue("ALLOW"),
 		AllowReturnTraffic: types.BoolNull(),
 		IPVersion:          types.StringValue("IPV4"),
-	})
-	if err == nil {
-		t.Fatal("validateFirewallPolicyBase() error = nil, want error")
+	}, &diags)
+	if !diags.HasError() {
+		t.Fatal("validateFirewallPolicyBase() diagnostics = nil, want error")
 	}
-	if !strings.Contains(err.Error(), "allow_return_traffic must be set explicitly") {
-		t.Fatalf("validateFirewallPolicyBase() error = %q, want explicit allow_return_traffic error", err.Error())
+	if !strings.Contains(diags[0].Detail(), "allow_return_traffic must be set explicitly") {
+		t.Fatalf("validateFirewallPolicyBase() detail = %q, want explicit allow_return_traffic error", diags[0].Detail())
 	}
 }
 

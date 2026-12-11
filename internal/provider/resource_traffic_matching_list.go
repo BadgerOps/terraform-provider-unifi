@@ -5,10 +5,12 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -16,10 +18,13 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*trafficMatchingListResource)(nil)
-	_ resource.ResourceWithConfigure   = (*trafficMatchingListResource)(nil)
-	_ resource.ResourceWithImportState = (*trafficMatchingListResource)(nil)
+	_ resource.Resource                   = (*trafficMatchingListResource)(nil)
+	_ resource.ResourceWithConfigure      = (*trafficMatchingListResource)(nil)
+	_ resource.ResourceWithImportState    = (*trafficMatchingListResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*trafficMatchingListResource)(nil)
 )
+
+var trafficMatchingListTypes = stringOneOf{"PORTS", "IPV4_ADDRESSES", "IPV6_ADDRESSES"}
 
 type trafficMatchingListResource struct {
 	providerData *providerData
@@ -53,14 +58,17 @@ func (r *trafficMatchingListResource) Schema(_ context.Context, _ resource.Schem
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Validators:          []validator.String{stringNotEmpty{}},
 				MarkdownDescription: "Site UUID that owns the traffic matching list. Changing the site replaces the traffic matching list.",
 			},
 			"type": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{trafficMatchingListTypes},
 				MarkdownDescription: "Traffic matching list type. Supported values: `PORTS`, `IPV4_ADDRESSES`, `IPV6_ADDRESSES`.",
 			},
 			"name": schema.StringAttribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"ports": schema.SetAttribute{
 				Optional:            true,
@@ -85,9 +93,24 @@ func (r *trafficMatchingListResource) Configure(_ context.Context, request resou
 	r.providerData = configureResource(request, response)
 }
 
+func (r *trafficMatchingListResource) ValidateConfig(ctx context.Context, request resource.ValidateConfigRequest, response *resource.ValidateConfigResponse) {
+	var config trafficMatchingListResourceModel
+	response.Diagnostics.Append(request.Config.Get(ctx, &config)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateTrafficMatchingListModel(config, &response.Diagnostics)
+}
+
 func (r *trafficMatchingListResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan trafficMatchingListResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateTrafficMatchingListModel(plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -135,6 +158,11 @@ func (r *trafficMatchingListResource) Update(ctx context.Context, request resour
 		return
 	}
 
+	validateTrafficMatchingListModel(plan, &response.Diagnostics)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
 	apiList := expandTrafficMatchingList(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
@@ -166,59 +194,102 @@ func (r *trafficMatchingListResource) ImportState(ctx context.Context, request r
 	importCompositeID(ctx, request, response)
 }
 
+type trafficMatchingListField struct {
+	listType string
+	attrName string
+	value    types.Set
+}
+
+func trafficMatchingListFields(model trafficMatchingListResourceModel) []trafficMatchingListField {
+	return []trafficMatchingListField{
+		{listType: "PORTS", attrName: "ports", value: model.Ports},
+		{listType: "IPV4_ADDRESSES", attrName: "ipv4_addresses", value: model.IPv4Addresses},
+		{listType: "IPV6_ADDRESSES", attrName: "ipv6_addresses", value: model.IPv6Addresses},
+	}
+}
+
+func validateTrafficMatchingListModel(model trafficMatchingListResourceModel, diags *diag.Diagnostics) {
+	if !isKnownValue(model.Type) {
+		return
+	}
+
+	listType := model.Type.ValueString()
+	var target *trafficMatchingListField
+	fields := trafficMatchingListFields(model)
+	for i := range fields {
+		if fields[i].listType == listType {
+			target = &fields[i]
+			break
+		}
+	}
+	if target == nil {
+		diags.AddAttributeError(
+			path.Root("type"),
+			"Unsupported traffic matching list type",
+			"Supported traffic matching list types are `PORTS`, `IPV4_ADDRESSES`, and `IPV6_ADDRESSES`.",
+		)
+		return
+	}
+
+	for _, field := range fields {
+		if field.listType != listType && isKnownValue(field.value) && len(field.value.Elements()) > 0 {
+			diags.AddAttributeError(
+				path.Root(field.attrName),
+				"Invalid traffic matching list configuration",
+				fmt.Sprintf("`%s` is not valid when `type` is `%s`.", field.attrName, listType),
+			)
+		}
+	}
+
+	validateTrafficMatchingListTargetSet(listType, target.attrName, target.value, diags)
+}
+
+func validateTrafficMatchingListTargetSet(listType, attrName string, value types.Set, diags *diag.Diagnostics) {
+	if value.IsUnknown() {
+		return
+	}
+	if value.IsNull() || len(value.Elements()) == 0 {
+		diags.AddAttributeError(
+			path.Root(attrName),
+			"Missing traffic matching list items",
+			fmt.Sprintf("`%s` must contain at least one entry when `type` is `%s`.", attrName, listType),
+		)
+		return
+	}
+
+	knownValues := knownStringSetValues(value)
+	if len(knownValues) == 0 {
+		return
+	}
+	if _, err := expandTrafficMatchingListItems(listType, knownValues); err != nil {
+		diags.AddAttributeError(path.Root(attrName), "Invalid traffic matching list items", err.Error())
+	}
+}
+
 func expandTrafficMatchingList(ctx context.Context, model trafficMatchingListResourceModel, diags *diag.Diagnostics) client.TrafficMatchingList {
 	result := client.TrafficMatchingList{
 		Type: model.Type.ValueString(),
 		Name: model.Name.ValueString(),
 	}
 
-	ports := setToStrings(ctx, model.Ports, "ports", diags)
-	ipv4Addresses := setToStrings(ctx, model.IPv4Addresses, "ipv4_addresses", diags)
-	ipv6Addresses := setToStrings(ctx, model.IPv6Addresses, "ipv6_addresses", diags)
+	var targetSet types.Set
+	var attrName string
+	for _, field := range trafficMatchingListFields(model) {
+		if field.listType == result.Type {
+			targetSet = field.value
+			attrName = field.attrName
+			break
+		}
+	}
+
+	values := setToStrings(ctx, targetSet, attrName, diags)
 	if diags.HasError() {
-		return result
-	}
-
-	var (
-		values []string
-		path   string
-	)
-
-	switch result.Type {
-	case "PORTS":
-		values = ports
-		path = "ports"
-		if len(ipv4Addresses) > 0 || len(ipv6Addresses) > 0 {
-			diags.AddError("Invalid traffic matching list configuration", "`ipv4_addresses` and `ipv6_addresses` are only valid for IP-based traffic matching lists.")
-			return result
-		}
-	case "IPV4_ADDRESSES":
-		values = ipv4Addresses
-		path = "ipv4_addresses"
-		if len(ports) > 0 || len(ipv6Addresses) > 0 {
-			diags.AddError("Invalid traffic matching list configuration", "`ports` and `ipv6_addresses` are not valid when `type` is `IPV4_ADDRESSES`.")
-			return result
-		}
-	case "IPV6_ADDRESSES":
-		values = ipv6Addresses
-		path = "ipv6_addresses"
-		if len(ports) > 0 || len(ipv4Addresses) > 0 {
-			diags.AddError("Invalid traffic matching list configuration", "`ports` and `ipv4_addresses` are not valid when `type` is `IPV6_ADDRESSES`.")
-			return result
-		}
-	default:
-		diags.AddError("Unsupported traffic matching list type", "Supported traffic matching list types are `PORTS`, `IPV4_ADDRESSES`, and `IPV6_ADDRESSES`.")
-		return result
-	}
-
-	if len(values) == 0 {
-		diags.AddError("Missing traffic matching list items", fmt.Sprintf("`%s` must contain at least one entry when `type` is `%s`.", path, result.Type))
 		return result
 	}
 
 	items, err := expandTrafficMatchingListItems(result.Type, values)
 	if err != nil {
-		diags.AddError("Invalid traffic matching list items", err.Error())
+		diags.AddAttributeError(path.Root(attrName), "Invalid traffic matching list items", err.Error())
 		return result
 	}
 	result.Items = items
