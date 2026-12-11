@@ -10,17 +10,77 @@ Thank you for helping improve the UniFi Terraform provider. Bug reports, focused
 
 ## Development setup
 
-The preferred environment is the pinned Nix development shell:
+The preferred environment is the pinned Nix development shell (which includes Go, HashiCorp Terraform `1.5.7`, Python 3, ShellCheck, and the other local check tools):
 
 ```bash
 nix develop
 ```
 
-The Nix shell provides Go, GNU Make, TFLint, golangci-lint, and OpenTofu (`tofu`), but does not bundle HashiCorp Terraform (`terraform`) because of BSL licensing constraints in `nixpkgs`. To run Terraform CLI-backed provider tests (`make test` or `make testacc`) inside or outside Nix, install HashiCorp Terraform `1.5.7` via `tfenv` (`tfenv install` reads `.terraform-version`) or another installer on your `PATH`, or point directly to a binary with `TF_ACC_TERRAFORM_PATH`.
-
-Without Nix, install the Go version declared in `go.mod`, HashiCorp Terraform (optional if you only run `make test-unit`), GNU Make, TFLint, and golangci-lint. The commands used by CI are exposed through the `Makefile`.
+Without Nix, install the Go version declared in `go.mod`, Terraform `1.5.7` (matching `.terraform-version`, optional if you only run `make test-unit`), GNU Make, TFLint, `golangci-lint`, `shellcheck`, and `python3`. The commands used by CI are exposed through the `Makefile`.
 
 Create a topic branch in your fork, keep the change focused, and avoid unrelated formatting or generated-file churn.
+
+## Adding a resource or data source
+
+Before writing code, read [`ARCHITECTURE.md`](./ARCHITECTURE.md) to understand the package boundaries (`internal/openapi/generated`, `internal/client`, `internal/provider`) and how to pick the right controller API layer.
+
+### 1. Choose the API layer and implement client methods
+
+- Prefer the **Integration OpenAPI** layer (`c.apiClient` + `transcode` in `internal/client/openapi_helpers.go`) whenever the committed OpenAPI snapshot exposes the endpoint.
+- Fall back to the **legacy v1** (`c.doLegacyRequest` in `internal/client/legacy.go`) or **Network v2** (`c.doV2Request` in `internal/client/wan_slas.go`) layer only when the committed integration snapshot does not support the capability.
+- Keep `internal/openapi/generated` imports inside `internal/client/`; expose handwritten Go structs and methods to `internal/provider/`.
+- Add unit tests in `internal/client/` using `httptest.NewServer` to verify request paths, payloads, error handling, and response decoding.
+
+### 2. Implement the Terraform schema and CRUD / Read logic
+
+- Add `internal/provider/resource_<name>.go` (for resources) or `internal/provider/data_source_<name>.go` (for data sources).
+- **Enforced invariant — `site_id` must use `RequiresReplace`**: Every registered resource addresses controller objects through `site_id` and must define `site_id` as a `schema.StringAttribute` with `stringplanmodifier.RequiresReplace()` in `PlanModifiers`. This is enforced automatically by `TestResourceSiteIDRequiresReplace` in [`internal/provider/site_id_requires_replace_test.go`](./internal/provider/site_id_requires_replace_test.go).
+- Implement `ImportState` for resources when practical, using the composite import ID convention (`<site_id>/<object_id>` or `<site_id>` for site singletons).
+- Add mock-backed Terraform Plugin Testing coverage in `internal/provider/` (and live acceptance coverage when appropriate).
+
+### 3. Register the constructor in `provider.go`
+
+- Add the new resource constructor to `Resources` or the new data source constructor to `DataSources` in [`internal/provider/provider.go`](./internal/provider/provider.go).
+- Update the `Current scope` list in [`README.md`](./README.md) when adding a new resource or data source.
+
+### 4. Add examples and regenerate documentation
+
+Follow the checked-in example conventions in [`examples/README.md`](./examples/README.md):
+
+- Provider example: `examples/provider/provider.tf`
+- Resource example: `examples/resources/<full_name>/resource.tf` (for example `examples/resources/unifi_wan_sla/resource.tf`)
+- Resource import example: `examples/resources/<full_name>/import.sh`
+- Data source example: `examples/data-sources/<full_name>/data-source.tf`
+
+Then regenerate the `tfplugindocs` output and verify there is no drift:
+
+```bash
+make docs-generate
+make docs-check
+```
+
+Commit both the example files and the generated markdown under `docs/`.
+
+### 5. Run the full verification suite
+
+Run `make check` before opening a pull request:
+
+```bash
+make check
+```
+
+`make check` (defined in [`Makefile`](./Makefile)) runs `actionlint`, `shellcheck`, `go-mod-tidy-check`, `govulncheck`, `gofmt-check`, `vet`, `test` (including `TestResourceSiteIDRequiresReplace`), `build`, `openapi-generated-check`, `docs-check`, `terraform-fmt-check`, and `check-version-drift`.
+
+### Resource-authoring checklist
+
+- [ ] Client methods and unit tests added in `internal/client/` using the appropriate API layer (`ARCHITECTURE.md`).
+- [ ] Resource or data source implemented in `internal/provider/`, with `stringplanmodifier.RequiresReplace()` on `site_id` for resources (`internal/provider/site_id_requires_replace_test.go`).
+- [ ] Constructor registered in `Resources` or `DataSources` in `internal/provider/provider.go`.
+- [ ] Mock-backed tests added in `internal/provider/`.
+- [ ] Examples added under `examples/resources/<full_name>/` or `examples/data-sources/<full_name>/` (`examples/README.md`).
+- [ ] `make docs-generate` run and generated files under `docs/` committed.
+- [ ] `README.md` (`Current scope`) and `CHANGELOG.md` (`## [Unreleased]`) updated.
+- [ ] `make check` passes cleanly.
 
 ## Changelog and versions
 
@@ -38,7 +98,7 @@ make test-unit
 
 `make test-unit` runs `go test -short ./...`, executing pure Go tests across all packages and skipping Terraform CLI-backed provider tests.
 
-To run the full test suite (including mock-controller Terraform CLI tests), ensure HashiCorp Terraform is installed and run `make test`. Test discovery resolves `TF_ACC_TERRAFORM_PATH` automatically when unset by checking `/usr/bin/terraform` first and then searching `PATH` (including `tfenv` shims). Set `TF_ACC_TERRAFORM_PATH=/path/to/terraform` to override discovery explicitly.
+To run the full test suite (including mock-controller Terraform CLI tests), ensure HashiCorp Terraform is installed and run `make test`. Test discovery resolves `TF_ACC_TERRAFORM_PATH` automatically when unset by searching `PATH` first (verifying HashiCorp `Terraform v`, including the Nix dev shell and `tfenv` shims) and falling back to `/usr/bin/terraform`. Set `TF_ACC_TERRAFORM_PATH=/path/to/terraform` to override discovery explicitly.
 
 Run the checks relevant to your change. The usual local set is:
 

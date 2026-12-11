@@ -58,42 +58,76 @@ data "unifi_site" "main" {
 	})
 }
 
-func TestResolveTerraformBinaryPrefersSystemPath(t *testing.T) {
-	dir := t.TempDir()
-	systemPath := filepath.Join(dir, "terraform")
-	if err := os.WriteFile(systemPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("write fake system terraform: %v", err)
+func writeFakeBinary(t *testing.T, dir, name, versionOutput string) string {
+	t.Helper()
+	binPath := filepath.Join(dir, name)
+	script := fmt.Sprintf("#!/bin/sh\necho %q\n", versionOutput)
+	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake binary %s: %v", name, err)
 	}
+	return binPath
+}
 
-	lookPathCalled := false
-	got, ok := resolveTerraformBinary(systemPath, func(string) (string, error) {
-		lookPathCalled = true
-		return "/other/terraform", nil
+func TestResolveTerraformBinaryPrefersPathOverSystemPath(t *testing.T) {
+	dir := t.TempDir()
+	pathBinary := writeFakeBinary(t, dir, "path-terraform", "Terraform v1.5.7")
+	systemPath := writeFakeBinary(t, dir, "system-terraform", "Terraform v1.5.0")
+
+	got, ok := resolveTerraformBinary(systemPath, func(name string) (string, error) {
+		if name != "terraform" {
+			t.Fatalf("unexpected lookup binary %q", name)
+		}
+		return pathBinary, nil
 	})
 	if !ok {
-		t.Fatal("expected resolveTerraformBinary to find system path")
+		t.Fatal("expected resolveTerraformBinary to find PATH binary")
+	}
+	if got != pathBinary {
+		t.Fatalf("got %q, want %q", got, pathBinary)
+	}
+}
+
+func TestResolveTerraformBinaryFallsBackToSystemPath(t *testing.T) {
+	dir := t.TempDir()
+	systemPath := writeFakeBinary(t, dir, "system-terraform", "Terraform v1.5.7")
+
+	got, ok := resolveTerraformBinary(systemPath, func(string) (string, error) {
+		return "", errors.New("not found")
+	})
+	if !ok {
+		t.Fatal("expected resolveTerraformBinary to fall back to system path")
 	}
 	if got != systemPath {
 		t.Fatalf("got %q, want %q", got, systemPath)
 	}
-	if lookPathCalled {
-		t.Fatal("expected system path to take precedence over PATH lookup")
+}
+
+func TestResolveTerraformBinarySkipsOpenTofuShimOnPath(t *testing.T) {
+	dir := t.TempDir()
+	tofuShim := writeFakeBinary(t, dir, "tofu-terraform", "OpenTofu v1.11.6")
+	systemPath := writeFakeBinary(t, dir, "system-terraform", "Terraform v1.5.7")
+
+	got, ok := resolveTerraformBinary(systemPath, func(string) (string, error) {
+		return tofuShim, nil
+	})
+	if !ok {
+		t.Fatal("expected resolveTerraformBinary to fall back to system path when PATH has OpenTofu shim")
+	}
+	if got != systemPath {
+		t.Fatalf("got %q, want %q", got, systemPath)
 	}
 }
 
-func TestResolveTerraformBinaryFallsBackToPath(t *testing.T) {
-	missingSystemPath := filepath.Join(t.TempDir(), "missing-terraform")
-	got, ok := resolveTerraformBinary(missingSystemPath, func(name string) (string, error) {
-		if name != "terraform" {
-			t.Fatalf("unexpected lookup binary %q", name)
-		}
-		return "/home/user/.tfenv/shims/terraform", nil
+func TestResolveTerraformBinaryRejectsOpenTofuEverywhere(t *testing.T) {
+	dir := t.TempDir()
+	tofuPath := writeFakeBinary(t, dir, "tofu-path", "OpenTofu v1.11.6")
+	tofuSystem := writeFakeBinary(t, dir, "tofu-system", "OpenTofu v1.11.6")
+
+	got, ok := resolveTerraformBinary(tofuSystem, func(string) (string, error) {
+		return tofuPath, nil
 	})
-	if !ok {
-		t.Fatal("expected resolveTerraformBinary to fall back to PATH")
-	}
-	if got != "/home/user/.tfenv/shims/terraform" {
-		t.Fatalf("got %q, want %q", got, "/home/user/.tfenv/shims/terraform")
+	if ok || got != "" {
+		t.Fatalf("expected OpenTofu binaries to be rejected, got (%q, %v)", got, ok)
 	}
 }
 

@@ -32,7 +32,7 @@ resource "unifi_dhcp_reservation" "printer" {
 ### Required
 
 - `fixed_ip` (String) Reserved IPv4 address to assign when the reservation is enabled.
-- `mac_address` (String) Client MAC address used to locate the reservation target in the controller client database. If the MAC belongs to an adopted UniFi device, the provider can bootstrap the missing configured-client record before updating the reservation.
+- `mac_address` (String) Client MAC address used to locate the reservation target in the controller client database. If the MAC belongs to an adopted UniFi device, the provider can bootstrap the missing configured-client record before updating the reservation. Changing it (other than its letter case) replaces the reservation: the old one is deleted before the new one is created, because the controller refuses a second client holding the same fixed IP (`api.err.DuplicateFixedIP`).
 - `site_id` (String) Site UUID that owns the reservation. Changing the site replaces the reservation.
 
 ### Optional

@@ -21,13 +21,13 @@ if [[ -f .envrc ]] && command -v direnv >/dev/null 2>&1 && [[ -z "${BADGEROPS_TE
 fi
 
 if [[ -z "${TF_ACC_TERRAFORM_PATH:-}" ]]; then
-  if [[ -x /usr/bin/terraform ]]; then
-    export TF_ACC_TERRAFORM_PATH=/usr/bin/terraform
-  elif command -v terraform >/dev/null 2>&1 && terraform version 2>/dev/null | grep -q '^Terraform v'; then
+  if command -v terraform >/dev/null 2>&1 && terraform version 2>/dev/null | grep -q '^Terraform v'; then
     export TF_ACC_TERRAFORM_PATH
     TF_ACC_TERRAFORM_PATH="$(command -v terraform)"
+  elif [[ -x /usr/bin/terraform ]] && /usr/bin/terraform version 2>/dev/null | grep -q '^Terraform v'; then
+    export TF_ACC_TERRAFORM_PATH=/usr/bin/terraform
   else
-    echo "Terraform binary not found at /usr/bin/terraform or on PATH. Install HashiCorp Terraform (for example via tfenv) or set TF_ACC_TERRAFORM_PATH." >&2
+    echo "HashiCorp Terraform binary not found on PATH or at /usr/bin/terraform. Install HashiCorp Terraform (for example via Nix or tfenv) or set TF_ACC_TERRAFORM_PATH." >&2
   fi
 fi
 

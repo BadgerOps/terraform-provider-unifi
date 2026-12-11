@@ -1,11 +1,14 @@
 package provider
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
@@ -21,7 +24,7 @@ var testAccProtoV6ProviderFactories = map[string]func() (tfprotov6.ProviderServe
 
 const (
 	defaultSystemTerraformPath = "/usr/bin/terraform"
-	missingTerraformMessage    = "Terraform binary not found at /usr/bin/terraform or on PATH. Install HashiCorp Terraform (for example via tfenv), set TF_ACC_TERRAFORM_PATH, or run `make test-unit` for offline pure Go tests."
+	missingTerraformMessage    = "HashiCorp Terraform binary not found on PATH or at /usr/bin/terraform. Install HashiCorp Terraform (for example via Nix or tfenv), set TF_ACC_TERRAFORM_PATH, or run `make test-unit` for offline pure Go tests."
 )
 
 func TestMain(m *testing.M) {
@@ -39,17 +42,29 @@ func TestMain(m *testing.M) {
 }
 
 func resolveTerraformBinary(systemPath string, lookPath func(string) (string, error)) (string, bool) {
+	if path, err := lookPath("terraform"); err == nil && path != "" && isHashiCorpTerraform(path) {
+		return path, true
+	}
+
 	if systemPath != "" {
-		if info, err := os.Stat(systemPath); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		if info, err := os.Stat(systemPath); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 && isHashiCorpTerraform(systemPath) {
 			return systemPath, true
 		}
 	}
 
-	if path, err := lookPath("terraform"); err == nil && path != "" {
-		return path, true
+	return "", false
+}
+
+func isHashiCorpTerraform(binaryPath string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, binaryPath, "version").Output()
+	if err != nil {
+		return false
 	}
 
-	return "", false
+	return strings.HasPrefix(strings.TrimSpace(string(out)), "Terraform v")
 }
 
 func runProviderUnitTest(t *testing.T, testCase resource.TestCase) {
