@@ -2,9 +2,11 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -127,4 +129,169 @@ func TestPortOverrideShowsNoStoredName(t *testing.T) {
 	if portOverrideShows(&PortOverride{PortIdx: 3}, PortOverride{PortIdx: 3, Name: portName("Media player")}) {
 		t.Fatal("a written name must not match a port without one")
 	}
+}
+
+func TestPortOverrideJSONPreservesRawFields(t *testing.T) {
+	t.Parallel()
+
+	var override PortOverride
+	if err := json.Unmarshal([]byte(`{"port_idx":4,"name":"Uplink","poe_mode":"auto","native_networkconf_id":"net-1","tagged_vlan_mgmt":"custom","excluded_networkconf_ids":["net-2"]}`), &override); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	override.Name = portName("Core Uplink")
+	override.NativeNetworkconfID = "net-3"
+	override.TaggedVLANMgmt = "block_all"
+	override.ExcludedNetworkconfIDs = []string{}
+
+	raw, err := json.Marshal(override)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("Unmarshal(out) error = %v", err)
+	}
+	if out["poe_mode"] != "auto" || out["name"] != "Core Uplink" || out["native_networkconf_id"] != "net-3" || out["tagged_vlan_mgmt"] != "block_all" {
+		t.Fatalf("marshaled port override = %#v", out)
+	}
+	if !reflect.DeepEqual(out["excluded_networkconf_ids"], []any{}) {
+		t.Fatalf("excluded_networkconf_ids = %#v, want []", out["excluded_networkconf_ids"])
+	}
+
+	var invalid PortOverride
+	if err := json.Unmarshal([]byte(`"not-an-object"`), &invalid); err == nil {
+		t.Fatal("expected unmarshal error for non-object JSON")
+	}
+}
+
+func TestLegacyNetworkIDsAndDeviceManagementNetwork(t *testing.T) {
+	t.Parallel()
+
+	const deviceMAC = "0c:ea:14:00:00:05"
+
+	t.Run("LegacyNetworkIDs skips entries without external_id and handles errors", func(t *testing.T) {
+		t.Parallel()
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites":
+				writeJSON(t, w, http.StatusOK, map[string]any{
+					"totalCount": 1,
+					"data":       []map[string]any{{"id": testSiteID, "internalReference": "default", "name": "Default"}},
+				})
+			case r.Method == http.MethodGet && r.URL.Path == "/proxy/network/api/s/default/rest/networkconf":
+				writeJSON(t, w, http.StatusOK, map[string]any{
+					"meta": map[string]any{"rc": "ok"},
+					"data": []map[string]any{
+						{"_id": "legacy-corp", "external_id": testResourceID},
+						{"_id": "legacy-no-ext", "external_id": ""},
+					},
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+
+		got, err := c.LegacyNetworkIDs(context.Background(), testSiteID)
+		if err != nil {
+			t.Fatalf("LegacyNetworkIDs() error = %v", err)
+		}
+		want := map[string]string{testResourceID: "legacy-corp"}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("LegacyNetworkIDs() = %#v, want %#v", got, want)
+		}
+
+		errClient := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/integration/v1/sites" {
+				writeJSON(t, w, http.StatusOK, map[string]any{
+					"totalCount": 1,
+					"data":       []map[string]any{{"id": testSiteID, "internalReference": "default", "name": "Default"}},
+				})
+				return
+			}
+			writeJSON(t, w, http.StatusInternalServerError, map[string]any{"meta": map[string]any{"rc": "error", "msg": "fail"}})
+		})
+		if _, err := errClient.LegacyNetworkIDs(context.Background(), testSiteID); err == nil {
+			t.Fatal("LegacyNetworkIDs(500) error = nil, want error")
+		}
+	})
+
+	t.Run("SetDeviceManagementNetwork happy path and error cases", func(t *testing.T) {
+		t.Parallel()
+		var (
+			mu       sync.Mutex
+			mgmtNet  = "legacy-old"
+			putBody  map[string]any
+			failPut  bool
+			failRead bool
+		)
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites":
+				writeJSON(t, w, http.StatusOK, map[string]any{
+					"totalCount": 1,
+					"data":       []map[string]any{{"id": testSiteID, "internalReference": "default", "name": "Default"}},
+				})
+			case r.Method == http.MethodGet && r.URL.Path == "/proxy/network/api/s/default/stat/device":
+				if failRead {
+					writeJSON(t, w, http.StatusInternalServerError, map[string]any{"meta": map[string]any{"rc": "error", "msg": "read fail"}})
+					return
+				}
+				writeJSON(t, w, http.StatusOK, map[string]any{
+					"meta": map[string]any{"rc": "ok"},
+					"data": []map[string]any{
+						{"_id": "dev-1", "mac": deviceMAC, "mgmt_network_id": mgmtNet},
+					},
+				})
+			case r.Method == http.MethodPut && r.URL.Path == "/proxy/network/api/s/default/rest/device/dev-1":
+				if failPut {
+					writeJSON(t, w, http.StatusInternalServerError, map[string]any{"meta": map[string]any{"rc": "error", "msg": "put fail"}})
+					return
+				}
+				if err := json.NewDecoder(r.Body).Decode(&putBody); err != nil {
+					t.Errorf("decode put body: %v", err)
+				}
+				if next, ok := putBody["mgmt_network_id"].(string); ok {
+					mgmtNet = next
+				}
+				writeJSON(t, w, http.StatusOK, map[string]any{"meta": map[string]any{"rc": "ok"}, "data": []any{}})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		})
+
+		ctx := context.Background()
+		got, err := c.SetDeviceManagementNetwork(ctx, testSiteID, deviceMAC, "legacy-mgmt")
+		if err != nil {
+			t.Fatalf("SetDeviceManagementNetwork() error = %v", err)
+		}
+		if got != "legacy-mgmt" || putBody["mgmt_network_id"] != "legacy-mgmt" {
+			t.Fatalf("SetDeviceManagementNetwork() = %q (put=%#v), want legacy-mgmt", got, putBody)
+		}
+
+		// Unknown site
+		if _, err := c.SetDeviceManagementNetwork(ctx, testResourceID, deviceMAC, "legacy-mgmt"); err == nil {
+			t.Fatal("SetDeviceManagementNetwork(unknown site) error = nil")
+		}
+		// Unknown device
+		if _, err := c.SetDeviceManagementNetwork(ctx, testSiteID, "ff:ff:ff:ff:ff:ff", "legacy-mgmt"); !IsNotFound(err) {
+			t.Fatalf("SetDeviceManagementNetwork(unknown device) error = %v, want not found", err)
+		}
+		// PUT error
+		mu.Lock()
+		failPut = true
+		mu.Unlock()
+		if _, err := c.SetDeviceManagementNetwork(ctx, testSiteID, deviceMAC, "legacy-next"); err == nil {
+			t.Fatal("SetDeviceManagementNetwork(put 500) error = nil")
+		}
+		// Read error
+		mu.Lock()
+		failPut = false
+		failRead = true
+		mu.Unlock()
+		if _, err := c.GetDeviceManagementNetwork(ctx, testSiteID, deviceMAC); err == nil {
+			t.Fatal("GetDeviceManagementNetwork(read 500) error = nil")
+		}
+	})
 }
