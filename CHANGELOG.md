@@ -16,6 +16,7 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 - `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement.
 - Fixed `make gofmt-check`, which passed whenever gofmt itself failed: `test -z "$(gofmt -l ...)"` sees no output on an error (a syntax error, or a file list too long for one command line). The check now passes the files through `xargs`, fails on a gofmt error as well as on unformatted files, and lists the files that need formatting.
+- `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show their IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state, and the ordering's synthetic `id` is planned from its site and zones. The policy `index` stays unknown in the plan of a change: it is the policy's position in its zone pair, which the controller renumbers when another policy of the pair is created, deleted or moved in the same apply.
 
 ## [0.7.0] - 2026-12-07
 
