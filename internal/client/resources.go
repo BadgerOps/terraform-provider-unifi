@@ -302,6 +302,7 @@ type FirewallPolicy struct {
 }
 
 func (c *Client) CreateNetwork(ctx context.Context, siteID string, request Network) (*Network, error) {
+	defer c.forgetLegacyNetworks(siteID)
 	siteUUID, err := parseUUID(siteID)
 	if err != nil {
 		return nil, fmt.Errorf("create network site id: %w", err)
@@ -357,6 +358,7 @@ func (c *Client) GetNetwork(ctx context.Context, siteID, networkID string) (*Net
 }
 
 func (c *Client) UpdateNetwork(ctx context.Context, siteID, networkID string, request Network) (*Network, error) {
+	defer c.forgetLegacyNetworks(siteID)
 	siteUUID, err := parseUUID(siteID)
 	if err != nil {
 		return nil, fmt.Errorf("update network site id: %w", err)
@@ -389,6 +391,7 @@ func (c *Client) UpdateNetwork(ctx context.Context, siteID, networkID string, re
 }
 
 func (c *Client) DeleteNetwork(ctx context.Context, siteID, networkID string) error {
+	defer c.forgetLegacyNetworks(siteID)
 	siteUUID, err := parseUUID(siteID)
 	if err != nil {
 		return fmt.Errorf("delete network site id: %w", err)
