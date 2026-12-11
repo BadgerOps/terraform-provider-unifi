@@ -116,20 +116,9 @@ func New(config Config) (*Client, error) {
 	}
 
 	httpClient := &http.Client{
-		Timeout:   requestTimeout,
-		Transport: transport,
-	}
-	if pin != "" {
-		httpClient.CheckRedirect = func(request *http.Request, via []*http.Request) error {
-			if request.URL.Scheme != "https" {
-				return fmt.Errorf("tls_certificate_sha256 requires HTTPS redirects")
-			}
-			// Preserve net/http's default limit when installing a redirect policy.
-			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
-			}
-			return nil
-		}
+		Timeout:       requestTimeout,
+		Transport:     transport,
+		CheckRedirect: checkRedirectPolicy(pin != ""),
 	}
 
 	apiClient, err := generated.NewClientWithResponses(
@@ -160,6 +149,100 @@ func New(config Config) (*Client, error) {
 		portSettleInterval: time.Second,
 		cache:              newLegacyCache(),
 	}, nil
+}
+
+// checkRedirectPolicy enforces a same-origin, non-downgrading redirect policy
+// so X-API-KEY is never forwarded to a different host, port, or plaintext
+// scheme. Same-host http -> https upgrades (matching default 80 -> 443 or an
+// identical explicit port) are permitted; once HTTPS is used, downgrades are
+// always rejected. When pinRequired is true, non-HTTPS redirects keep the
+// pin-specific error message.
+func checkRedirectPolicy(pinRequired bool) func(*http.Request, []*http.Request) error {
+	return func(request *http.Request, via []*http.Request) error {
+		if request == nil || request.URL == nil {
+			return fmt.Errorf("refusing redirect with missing URL")
+		}
+		targetScheme := strings.ToLower(request.URL.Scheme)
+		if pinRequired && targetScheme != "https" {
+			return fmt.Errorf("tls_certificate_sha256 requires HTTPS redirects")
+		}
+		if len(via) == 0 || via[0] == nil || via[0].URL == nil {
+			return fmt.Errorf("refusing redirect with missing origin")
+		}
+		originURL := via[0].URL
+		originScheme := strings.ToLower(originURL.Scheme)
+		prevReq := via[len(via)-1]
+		if prevReq == nil || prevReq.URL == nil {
+			return fmt.Errorf("refusing redirect with missing previous request")
+		}
+		prevScheme := strings.ToLower(prevReq.URL.Scheme)
+		if (originScheme == "https" || prevScheme == "https") && targetScheme != "https" {
+			return fmt.Errorf("refusing redirect scheme downgrade from https to %s", targetScheme)
+		}
+		if !sameOrigin(originURL, request.URL) && !isSameHostHTTPSUpgrade(originURL, request.URL) {
+			return fmt.Errorf("refusing cross-origin redirect from %s to %s", formatOrigin(originURL), formatOrigin(request.URL))
+		}
+		// Preserve net/http's default limit when installing a redirect policy.
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		return nil
+	}
+}
+
+func isSameHostHTTPSUpgrade(origin, target *url.URL) bool {
+	if origin == nil || target == nil {
+		return false
+	}
+	if strings.ToLower(origin.Scheme) != "http" || strings.ToLower(target.Scheme) != "https" {
+		return false
+	}
+	originHost := strings.ToLower(origin.Hostname())
+	targetHost := strings.ToLower(target.Hostname())
+	if originHost == "" || targetHost == "" || originHost != targetHost {
+		return false
+	}
+	originPort := effectivePort(origin)
+	targetPort := effectivePort(target)
+	return (originPort == "80" && targetPort == "443") || originPort == targetPort
+}
+
+func sameOrigin(origin, target *url.URL) bool {
+	if origin == nil || target == nil {
+		return false
+	}
+	originScheme := strings.ToLower(origin.Scheme)
+	targetScheme := strings.ToLower(target.Scheme)
+	if originScheme == "" || targetScheme == "" || originScheme != targetScheme {
+		return false
+	}
+	originHost := strings.ToLower(origin.Hostname())
+	targetHost := strings.ToLower(target.Hostname())
+	if originHost == "" || targetHost == "" || originHost != targetHost {
+		return false
+	}
+	return effectivePort(origin) == effectivePort(target)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
+func formatOrigin(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s://%s", strings.ToLower(u.Scheme), u.Host)
 }
 
 // pinnedTLSConfig accepts exactly one server certificate. The standard
