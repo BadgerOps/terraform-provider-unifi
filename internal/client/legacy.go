@@ -13,21 +13,6 @@ type legacyResponse[T any] struct {
 	Data T `json:"data"`
 }
 
-func (c *Client) resolveLegacySiteReference(ctx context.Context, siteID string) (string, error) {
-	sites, err := c.ListSites(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	for _, site := range sites {
-		if site.ID == siteID {
-			return site.InternalReference, nil
-		}
-	}
-
-	return "", fmt.Errorf("site %s not found", siteID)
-}
-
 func (c *Client) doLegacyRequest(ctx context.Context, method string, pathElements []string, payload any, target any) error {
 	return c.doLegacyRequestWithExpectedStatus(ctx, method, pathElements, payload, target, http.StatusOK)
 }

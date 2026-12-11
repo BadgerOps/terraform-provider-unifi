@@ -6,10 +6,13 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+### Changed
+
+- The legacy API reads that every device and setting resource repeated are cached per provider instance (one Terraform command): the site reference, the site's device list, and the network ID map. A plan with ten switch port resources now lists sites and devices once instead of once per resource. Writes never use the cache: a read-modify-write fetches the current device, reads back fresh, and clears the device cache; every network create, update or delete clears the network map, so a network made in the same apply is found. A read that was in flight during a write doesn't store its stale result.
+
 ### Fixed
 
 - `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement.
-
 - Fixed `make gofmt-check`, which passed whenever gofmt itself failed: `test -z "$(gofmt -l ...)"` sees no output on an error (a syntax error, or a file list too long for one command line). The check now passes the files through `xargs`, fails on a gofmt error as well as on unformatted files, and lists the files that need formatting.
 
 ## [0.7.0] - 2026-12-07
