@@ -6,10 +6,12 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -18,9 +20,18 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*aclRuleResource)(nil)
-	_ resource.ResourceWithConfigure   = (*aclRuleResource)(nil)
-	_ resource.ResourceWithImportState = (*aclRuleResource)(nil)
+	_ resource.Resource                   = (*aclRuleResource)(nil)
+	_ resource.ResourceWithConfigure      = (*aclRuleResource)(nil)
+	_ resource.ResourceWithImportState    = (*aclRuleResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*aclRuleResource)(nil)
+)
+
+var (
+	aclRuleTypes      = stringOneOf{"IPV4", "MAC"}
+	aclRuleActions    = stringOneOf{"ALLOW", "BLOCK"}
+	aclRuleProtocols  = stringSetOneOf{"TCP", "UDP"}
+	aclIPFilterTypes  = stringOneOf{"IP_ADDRESSES_OR_SUBNETS", "NETWORKS", "PORTS"}
+	aclMACFilterTypes = stringOneOf{"MAC_ADDRESSES"}
 )
 
 type aclRuleResource struct {
@@ -93,23 +104,27 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Validators:          []validator.String{stringNotEmpty{}},
 				MarkdownDescription: "Site UUID that owns the ACL rule. Changing the site replaces the ACL rule.",
 			},
 			"type": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{aclRuleTypes},
 				MarkdownDescription: "ACL rule type. Supported values: `IPV4`, `MAC`.",
 			},
 			"enabled": schema.BoolAttribute{
 				Required: true,
 			},
 			"name": schema.StringAttribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"description": schema.StringAttribute{
 				Optional: true,
 			},
 			"action": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{aclRuleActions},
 				MarkdownDescription: "ACL rule action. Supported values: `ALLOW`, `BLOCK`.",
 			},
 			"enforcing_device_ids": schema.SetAttribute{
@@ -120,6 +135,7 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"protocol_filter": schema.SetAttribute{
 				Optional:            true,
 				ElementType:         types.StringType,
+				Validators:          []validator.Set{aclRuleProtocols},
 				MarkdownDescription: "Optional protocol filter for `IPV4` ACL rules. Supported values: `TCP`, `UDP`.",
 			},
 			"network_id_filter": schema.StringAttribute{
@@ -130,7 +146,8 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional: true,
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{aclIPFilterTypes},
 					},
 					"ip_addresses_or_subnets": schema.SetAttribute{
 						Optional:    true,
@@ -150,7 +167,8 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional: true,
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{aclIPFilterTypes},
 					},
 					"ip_addresses_or_subnets": schema.SetAttribute{
 						Optional:    true,
@@ -170,7 +188,8 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional: true,
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{aclMACFilterTypes},
 					},
 					"mac_addresses": schema.SetAttribute{
 						Required:    true,
@@ -185,7 +204,8 @@ func (r *aclRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional: true,
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{aclMACFilterTypes},
 					},
 					"mac_addresses": schema.SetAttribute{
 						Required:    true,
@@ -208,9 +228,24 @@ func (r *aclRuleResource) Configure(_ context.Context, request resource.Configur
 	r.providerData = configureResource(request, response)
 }
 
+func (r *aclRuleResource) ValidateConfig(ctx context.Context, request resource.ValidateConfigRequest, response *resource.ValidateConfigResponse) {
+	var config aclRuleResourceModel
+	response.Diagnostics.Append(request.Config.Get(ctx, &config)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateACLRuleModel(ctx, config, &response.Diagnostics)
+}
+
 func (r *aclRuleResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan aclRuleResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateACLRuleModel(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -258,6 +293,11 @@ func (r *aclRuleResource) Update(ctx context.Context, request resource.UpdateReq
 		return
 	}
 
+	validateACLRuleModel(ctx, plan, &response.Diagnostics)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
 	apiRule := r.expandACLRule(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
@@ -290,10 +330,6 @@ func (r *aclRuleResource) ImportState(ctx context.Context, request resource.Impo
 }
 
 func (r *aclRuleResource) expandACLRule(ctx context.Context, plan aclRuleResourceModel, diags *diag.Diagnostics) client.ACLRule {
-	if err := validateACLRuleModel(ctx, plan); err != nil {
-		diags.AddError("Invalid ACL rule configuration", err.Error())
-	}
-
 	rule := client.ACLRule{
 		Type:        plan.Type.ValueString(),
 		Enabled:     plan.Enabled.ValueBool(),
@@ -324,161 +360,109 @@ func (r *aclRuleResource) expandACLRule(ctx context.Context, plan aclRuleResourc
 	return rule
 }
 
-func validateACLRuleModel(ctx context.Context, plan aclRuleResourceModel) error {
-	if action := plan.Action.ValueString(); action != "ALLOW" && action != "BLOCK" {
-		return fmt.Errorf("action must be one of ALLOW or BLOCK")
+func validateACLRuleModel(ctx context.Context, plan aclRuleResourceModel, diags *diag.Diagnostics) {
+	if !isKnownValue(plan.Type) {
+		return
 	}
 
 	switch plan.Type.ValueString() {
 	case "IPV4":
-		if !plan.NetworkIDFilter.IsNull() {
-			return fmt.Errorf("network_id_filter is only valid for MAC ACL rules")
-		}
-		if !plan.SourceMACFilter.IsNull() || !plan.DestinationMACFilter.IsNull() {
-			return fmt.Errorf("source_mac_filter and destination_mac_filter are only valid for MAC ACL rules")
-		}
-
-		protocols, err := decodeACLStringSet(ctx, plan.ProtocolFilter)
-		if err != nil {
-			return fmt.Errorf("unable to decode protocol_filter")
-		}
-		for _, protocol := range protocols {
-			if protocol != "TCP" && protocol != "UDP" {
-				return fmt.Errorf("protocol_filter values must be TCP or UDP")
-			}
-		}
-
-		if err := validateACLIPFilterObject(ctx, plan.SourceIPFilter, "source_ip_filter"); err != nil {
-			return err
-		}
-		if err := validateACLIPFilterObject(ctx, plan.DestinationIPFilter, "destination_ip_filter"); err != nil {
-			return err
-		}
+		validateACLIPv4Rule(ctx, plan, diags)
 	case "MAC":
-		if !plan.ProtocolFilter.IsNull() {
-			return fmt.Errorf("protocol_filter is only valid for IPV4 ACL rules")
-		}
-		if !plan.SourceIPFilter.IsNull() || !plan.DestinationIPFilter.IsNull() {
-			return fmt.Errorf("source_ip_filter and destination_ip_filter are only valid for IPV4 ACL rules")
-		}
-		if plan.NetworkIDFilter.IsNull() || plan.NetworkIDFilter.ValueString() == "" {
-			return fmt.Errorf("network_id_filter is required when type is MAC")
-		}
-
-		if err := validateACLMACFilterObject(ctx, plan.SourceMACFilter, "source_mac_filter"); err != nil {
-			return err
-		}
-		if err := validateACLMACFilterObject(ctx, plan.DestinationMACFilter, "destination_mac_filter"); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("type must be one of IPV4 or MAC")
+		validateACLMACRule(ctx, plan, diags)
 	}
-
-	return nil
 }
 
-func validateACLIPFilterObject(ctx context.Context, value types.Object, path string) error {
-	if value.IsNull() || value.IsUnknown() {
-		return nil
+func validateACLIPv4Rule(ctx context.Context, plan aclRuleResourceModel, diags *diag.Diagnostics) {
+	if isKnownValue(plan.NetworkIDFilter) {
+		diags.AddAttributeError(path.Root("network_id_filter"), "Invalid attribute for IPV4 ACL rule", "network_id_filter is only valid for MAC ACL rules")
+	}
+	if isKnownValue(plan.SourceMACFilter) {
+		diags.AddAttributeError(path.Root("source_mac_filter"), "Invalid attribute for IPV4 ACL rule", "source_mac_filter is only valid for MAC ACL rules")
+	}
+	if isKnownValue(plan.DestinationMACFilter) {
+		diags.AddAttributeError(path.Root("destination_mac_filter"), "Invalid attribute for IPV4 ACL rule", "destination_mac_filter is only valid for MAC ACL rules")
+	}
+
+	validateACLIPFilterObject(ctx, plan.SourceIPFilter, path.Root("source_ip_filter"), diags)
+	validateACLIPFilterObject(ctx, plan.DestinationIPFilter, path.Root("destination_ip_filter"), diags)
+}
+
+func validateACLMACRule(ctx context.Context, plan aclRuleResourceModel, diags *diag.Diagnostics) {
+	if isKnownValue(plan.ProtocolFilter) {
+		diags.AddAttributeError(path.Root("protocol_filter"), "Invalid attribute for MAC ACL rule", "protocol_filter is only valid for IPV4 ACL rules")
+	}
+	if isKnownValue(plan.SourceIPFilter) {
+		diags.AddAttributeError(path.Root("source_ip_filter"), "Invalid attribute for MAC ACL rule", "source_ip_filter is only valid for IPV4 ACL rules")
+	}
+	if isKnownValue(plan.DestinationIPFilter) {
+		diags.AddAttributeError(path.Root("destination_ip_filter"), "Invalid attribute for MAC ACL rule", "destination_ip_filter is only valid for IPV4 ACL rules")
+	}
+	if plan.NetworkIDFilter.IsNull() || (isKnownValue(plan.NetworkIDFilter) && plan.NetworkIDFilter.ValueString() == "") {
+		diags.AddAttributeError(path.Root("network_id_filter"), "Missing required attribute", "network_id_filter is required when type is MAC")
+	}
+
+	validateACLMACFilterObject(ctx, plan.SourceMACFilter, path.Root("source_mac_filter"), diags)
+	validateACLMACFilterObject(ctx, plan.DestinationMACFilter, path.Root("destination_mac_filter"), diags)
+}
+
+func validateACLIPFilterObject(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
 	}
 
 	var model aclIPFilterModel
-	if diags := value.As(ctx, &model, basetypes.ObjectAsOptions{}); diags.HasError() {
-		return fmt.Errorf("unable to decode %s", path)
+	if objDiags := value.As(ctx, &model, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid ACL IP filter", fmt.Sprintf("unable to decode %s", at.String()))
+		return
 	}
-
-	subnets, err := decodeACLStringSet(ctx, model.IPAddressesOrSubnets)
-	if err != nil {
-		return fmt.Errorf("unable to decode %s.ip_addresses_or_subnets", path)
-	}
-	networkIDs, err := decodeACLStringSet(ctx, model.NetworkIDs)
-	if err != nil {
-		return fmt.Errorf("unable to decode %s.network_ids", path)
-	}
-	ports, err := decodeACLIntSet(ctx, model.Ports)
-	if err != nil {
-		return fmt.Errorf("unable to decode %s.ports", path)
+	if !isKnownValue(model.Type) {
+		return
 	}
 
 	switch model.Type.ValueString() {
 	case "IP_ADDRESSES_OR_SUBNETS":
-		if len(subnets) == 0 {
-			return fmt.Errorf("%s.ip_addresses_or_subnets is required when %s.type is IP_ADDRESSES_OR_SUBNETS", path, path)
-		}
-		if len(networkIDs) > 0 {
-			return fmt.Errorf("%s.network_ids is not valid when %s.type is IP_ADDRESSES_OR_SUBNETS", path, path)
-		}
+		validateACLSetRequired(model.IPAddressesOrSubnets, at.AtName("ip_addresses_or_subnets"), "IP_ADDRESSES_OR_SUBNETS", diags)
+		validateACLSetForbidden(model.NetworkIDs, at.AtName("network_ids"), "IP_ADDRESSES_OR_SUBNETS", diags)
 	case "NETWORKS":
-		if len(networkIDs) == 0 {
-			return fmt.Errorf("%s.network_ids is required when %s.type is NETWORKS", path, path)
-		}
-		if len(subnets) > 0 {
-			return fmt.Errorf("%s.ip_addresses_or_subnets is not valid when %s.type is NETWORKS", path, path)
-		}
+		validateACLSetRequired(model.NetworkIDs, at.AtName("network_ids"), "NETWORKS", diags)
+		validateACLSetForbidden(model.IPAddressesOrSubnets, at.AtName("ip_addresses_or_subnets"), "NETWORKS", diags)
 	case "PORTS":
-		if len(ports) == 0 {
-			return fmt.Errorf("%s.ports is required when %s.type is PORTS", path, path)
-		}
-		if len(subnets) > 0 || len(networkIDs) > 0 {
-			return fmt.Errorf("%s.ip_addresses_or_subnets and %s.network_ids are not valid when %s.type is PORTS", path, path, path)
-		}
-	default:
-		return fmt.Errorf("%s.type must be one of IP_ADDRESSES_OR_SUBNETS, NETWORKS, or PORTS", path)
+		validateACLSetRequired(model.Ports, at.AtName("ports"), "PORTS", diags)
+		validateACLSetForbidden(model.IPAddressesOrSubnets, at.AtName("ip_addresses_or_subnets"), "PORTS", diags)
+		validateACLSetForbidden(model.NetworkIDs, at.AtName("network_ids"), "PORTS", diags)
 	}
-
-	return nil
 }
 
-func validateACLMACFilterObject(ctx context.Context, value types.Object, path string) error {
-	if value.IsNull() || value.IsUnknown() {
-		return nil
+func validateACLSetRequired(value types.Set, at path.Path, filterType string, diags *diag.Diagnostics) {
+	if value.IsUnknown() {
+		return
+	}
+	if value.IsNull() || len(value.Elements()) == 0 {
+		diags.AddAttributeError(at, "Missing required attribute", fmt.Sprintf("%s is required when type is %s", at.String(), filterType))
+	}
+}
+
+func validateACLSetForbidden(value types.Set, at path.Path, filterType string, diags *diag.Diagnostics) {
+	if isKnownValue(value) && len(value.Elements()) > 0 {
+		diags.AddAttributeError(at, "Invalid attribute for ACL filter type", fmt.Sprintf("%s is not valid when type is %s", at.String(), filterType))
+	}
+}
+
+func validateACLMACFilterObject(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
 	}
 
 	var model aclMACFilterModel
-	if diags := value.As(ctx, &model, basetypes.ObjectAsOptions{}); diags.HasError() {
-		return fmt.Errorf("unable to decode %s", path)
+	if objDiags := value.As(ctx, &model, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid ACL MAC filter", fmt.Sprintf("unable to decode %s", at.String()))
+		return
 	}
 
-	macAddresses, err := decodeACLStringSet(ctx, model.MacAddresses)
-	if err != nil {
-		return fmt.Errorf("unable to decode %s.mac_addresses", path)
+	if !model.MacAddresses.IsUnknown() && (model.MacAddresses.IsNull() || len(model.MacAddresses.Elements()) == 0) {
+		diags.AddAttributeError(at.AtName("mac_addresses"), "Missing required attribute", fmt.Sprintf("%s.mac_addresses must contain at least one value", at.String()))
 	}
-
-	if model.Type.ValueString() != "MAC_ADDRESSES" {
-		return fmt.Errorf("%s.type must be MAC_ADDRESSES", path)
-	}
-	if len(macAddresses) == 0 {
-		return fmt.Errorf("%s.mac_addresses must contain at least one value", path)
-	}
-
-	return nil
-}
-
-func decodeACLStringSet(ctx context.Context, value types.Set) ([]string, error) {
-	if value.IsNull() || value.IsUnknown() {
-		return nil, nil
-	}
-
-	var values []string
-	if diags := value.ElementsAs(ctx, &values, false); diags.HasError() {
-		return nil, fmt.Errorf("unable to decode set")
-	}
-
-	return values, nil
-}
-
-func decodeACLIntSet(ctx context.Context, value types.Set) ([]int64, error) {
-	if value.IsNull() || value.IsUnknown() {
-		return nil, nil
-	}
-
-	var values []int64
-	if diags := value.ElementsAs(ctx, &values, false); diags.HasError() {
-		return nil, fmt.Errorf("unable to decode set")
-	}
-
-	return values, nil
 }
 
 func expandACLIPFilter(ctx context.Context, value types.Object, path string, diags *diag.Diagnostics) *client.ACLRuleEndpointFilter {

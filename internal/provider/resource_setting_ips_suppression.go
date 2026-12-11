@@ -170,43 +170,60 @@ func validateIPSSuppressionAlerts(ctx context.Context, list basetypes.ListValue)
 	}
 	seen := map[[2]int64]int{}
 	for i, alert := range alerts {
-		alertPath := path.Root("alerts").AtListIndex(i)
-		if !alert.SignatureID.IsNull() && !alert.SignatureID.IsUnknown() && !alert.GID.IsUnknown() {
-			gid := int64(1)
-			if !alert.GID.IsNull() {
-				gid = alert.GID.ValueInt64()
-			}
-			key := [2]int64{gid, alert.SignatureID.ValueInt64()}
-			if first, ok := seen[key]; ok {
-				diags.AddAttributeError(alertPath.AtName("signature_id"), "Duplicate suppression", fmt.Sprintf("Signature %d:%d is already suppressed by alerts[%d]; merge the tracking entries into one alert.", key[0], key[1], first))
-			}
-			seen[key] = i
-		}
-		if alert.Type.IsNull() || alert.Type.IsUnknown() || alert.Tracking.IsUnknown() {
-			continue
-		}
-		switch alert.Type.ValueString() {
-		case "track":
-			if len(alert.Tracking.Elements()) == 0 {
-				diags.AddAttributeError(alertPath.AtName("tracking"), "Missing tracking", "type = \"track\" needs at least one tracking entry.")
-			}
-		case "all":
-			if !alert.Tracking.IsNull() {
-				diags.AddAttributeError(alertPath.AtName("tracking"), "Unexpected tracking", "type = \"all\" suppresses the signature everywhere; remove tracking or use type = \"track\".")
-			}
-		}
-		var tracking []ipsSuppressionTrackingModel
-		diags.Append(alert.Tracking.ElementsAs(ctx, &tracking, true)...)
-		for j, entry := range tracking {
-			if entry.Mode.IsNull() || entry.Mode.IsUnknown() || entry.Value.IsNull() || entry.Value.IsUnknown() {
-				continue
-			}
-			if !validIPSSuppressionTrackingValue(entry.Mode.ValueString(), entry.Value.ValueString()) {
-				diags.AddAttributeError(alertPath.AtName("tracking").AtListIndex(j).AtName("value"), "Invalid tracking value", fmt.Sprintf("mode %q needs %s; got %q.", entry.Mode.ValueString(), ipsSuppressionTrackingValueForms[entry.Mode.ValueString()], entry.Value.ValueString()))
-			}
-		}
+		validateIPSSuppressionAlert(ctx, alert, i, seen, &diags)
 	}
 	return diags
+}
+
+func validateIPSSuppressionAlert(ctx context.Context, alert ipsSuppressionConfigAlert, index int, seen map[[2]int64]int, diags *diag.Diagnostics) {
+	alertPath := path.Root("alerts").AtListIndex(index)
+	validateIPSSuppressionDuplicate(alert, index, alertPath, seen, diags)
+	if !isKnownValue(alert.Type) || alert.Tracking.IsUnknown() {
+		return
+	}
+	validateIPSSuppressionTrackingMode(alert.Type.ValueString(), alert.Tracking, alertPath.AtName("tracking"), diags)
+	validateIPSSuppressionTrackingEntries(ctx, alert.Tracking, alertPath.AtName("tracking"), diags)
+}
+
+func validateIPSSuppressionDuplicate(alert ipsSuppressionConfigAlert, index int, alertPath path.Path, seen map[[2]int64]int, diags *diag.Diagnostics) {
+	if !isKnownValue(alert.SignatureID) || alert.GID.IsUnknown() {
+		return
+	}
+	gid := int64(1)
+	if !alert.GID.IsNull() {
+		gid = alert.GID.ValueInt64()
+	}
+	key := [2]int64{gid, alert.SignatureID.ValueInt64()}
+	if first, ok := seen[key]; ok {
+		diags.AddAttributeError(alertPath.AtName("signature_id"), "Duplicate suppression", fmt.Sprintf("Signature %d:%d is already suppressed by alerts[%d]; merge the tracking entries into one alert.", key[0], key[1], first))
+	}
+	seen[key] = index
+}
+
+func validateIPSSuppressionTrackingMode(alertType string, tracking types.List, at path.Path, diags *diag.Diagnostics) {
+	switch alertType {
+	case "track":
+		if len(tracking.Elements()) == 0 {
+			diags.AddAttributeError(at, "Missing tracking", "type = \"track\" needs at least one tracking entry.")
+		}
+	case "all":
+		if !tracking.IsNull() {
+			diags.AddAttributeError(at, "Unexpected tracking", "type = \"all\" suppresses the signature everywhere; remove tracking or use type = \"track\".")
+		}
+	}
+}
+
+func validateIPSSuppressionTrackingEntries(ctx context.Context, list types.List, at path.Path, diags *diag.Diagnostics) {
+	var tracking []ipsSuppressionTrackingModel
+	diags.Append(list.ElementsAs(ctx, &tracking, true)...)
+	for j, entry := range tracking {
+		if !isKnownValue(entry.Mode) || !isKnownValue(entry.Value) {
+			continue
+		}
+		if !validIPSSuppressionTrackingValue(entry.Mode.ValueString(), entry.Value.ValueString()) {
+			diags.AddAttributeError(at.AtListIndex(j).AtName("value"), "Invalid tracking value", fmt.Sprintf("mode %q needs %s; got %q.", entry.Mode.ValueString(), ipsSuppressionTrackingValueForms[entry.Mode.ValueString()], entry.Value.ValueString()))
+		}
+	}
 }
 
 // ipsSuppressionTrackingValueForms names, per mode, the value shape the

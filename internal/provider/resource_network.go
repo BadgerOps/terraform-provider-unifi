@@ -6,11 +6,13 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -19,9 +21,15 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*networkResource)(nil)
-	_ resource.ResourceWithConfigure   = (*networkResource)(nil)
-	_ resource.ResourceWithImportState = (*networkResource)(nil)
+	_ resource.Resource                   = (*networkResource)(nil)
+	_ resource.ResourceWithConfigure      = (*networkResource)(nil)
+	_ resource.ResourceWithImportState    = (*networkResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*networkResource)(nil)
+)
+
+var (
+	networkManagementModes = stringOneOf{"UNMANAGED", "GATEWAY", "SWITCH"}
+	networkDHCPModes       = stringOneOf{"SERVER", "RELAY"}
 )
 
 type networkResource struct {
@@ -119,14 +127,17 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Validators:          []validator.String{stringNotEmpty{}},
 				MarkdownDescription: "Site UUID that owns the network. Changing the site replaces the network.",
 			},
 			"management": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{networkManagementModes},
 				MarkdownDescription: "Network management mode. Supported values: `UNMANAGED`, `GATEWAY`, `SWITCH`.",
 			},
 			"name": schema.StringAttribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"enabled": schema.BoolAttribute{
 				Required: true,
@@ -181,7 +192,8 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 						Optional: true,
 						Attributes: map[string]schema.Attribute{
 							"mode": schema.StringAttribute{
-								Required: true,
+								Required:   true,
+								Validators: []validator.String{networkDHCPModes},
 							},
 							"start_ip_address": schema.StringAttribute{
 								Optional: true,
@@ -225,9 +237,24 @@ func (r *networkResource) Configure(_ context.Context, request resource.Configur
 	r.providerData = configureResource(request, response)
 }
 
+func (r *networkResource) ValidateConfig(ctx context.Context, request resource.ValidateConfigRequest, response *resource.ValidateConfigResponse) {
+	var config networkResourceModel
+	response.Diagnostics.Append(request.Config.Get(ctx, &config)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateNetworkModel(ctx, config, &response.Diagnostics)
+}
+
 func (r *networkResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan networkResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateNetworkModel(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -275,6 +302,11 @@ func (r *networkResource) Update(ctx context.Context, request resource.UpdateReq
 		return
 	}
 
+	validateNetworkModel(ctx, plan, &response.Diagnostics)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
 	apiNetwork := r.expandNetwork(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
@@ -312,11 +344,6 @@ func (r *networkResource) expandNetwork(ctx context.Context, plan networkResourc
 		Name:       plan.Name.ValueString(),
 		Enabled:    plan.Enabled.ValueBool(),
 		VLANID:     plan.VLANID.ValueInt64(),
-	}
-
-	if err := validateNetworkModel(ctx, plan); err != nil {
-		diags.AddError("Invalid network configuration", err.Error())
-		return network
 	}
 
 	if !plan.DHCPGuarding.IsNull() && !plan.DHCPGuarding.IsUnknown() {
@@ -389,74 +416,138 @@ func expandNetworkIPv4Configuration(ctx context.Context, model networkIPv4Config
 	return configuration
 }
 
-func validateNetworkModel(ctx context.Context, plan networkResourceModel) error {
-	management := plan.Management.ValueString()
-	if management != "UNMANAGED" && management != "GATEWAY" && management != "SWITCH" {
-		return fmt.Errorf("management must be one of UNMANAGED, GATEWAY, or SWITCH")
-	}
-
-	switch management {
-	case "UNMANAGED":
-		if !plan.IPv4Configuration.IsNull() {
-			return fmt.Errorf("ipv4_configuration is not supported for UNMANAGED networks")
-		}
-		if !plan.IsolationEnabled.IsNull() || !plan.CellularBackupEnabled.IsNull() || !plan.ZoneID.IsNull() || !plan.DeviceID.IsNull() || !plan.InternetAccessEnabled.IsNull() || !plan.MDNSForwardingEnabled.IsNull() {
-			return fmt.Errorf("management-specific attributes must not be set for UNMANAGED networks")
-		}
-	case "GATEWAY":
-		if plan.IPv4Configuration.IsNull() {
-			return fmt.Errorf("ipv4_configuration is required for GATEWAY networks")
-		}
-		if plan.IsolationEnabled.IsNull() || plan.CellularBackupEnabled.IsNull() || plan.InternetAccessEnabled.IsNull() || plan.MDNSForwardingEnabled.IsNull() {
-			return fmt.Errorf("isolation_enabled, cellular_backup_enabled, internet_access_enabled, and mdns_forwarding_enabled are required for GATEWAY networks")
-		}
-		if !plan.DeviceID.IsNull() {
-			return fmt.Errorf("device_id is only valid for SWITCH networks")
-		}
-	case "SWITCH":
-		if plan.IPv4Configuration.IsNull() {
-			return fmt.Errorf("ipv4_configuration is required for SWITCH networks")
-		}
-		if plan.IsolationEnabled.IsNull() || plan.CellularBackupEnabled.IsNull() || plan.DeviceID.IsNull() {
-			return fmt.Errorf("isolation_enabled, cellular_backup_enabled, and device_id are required for SWITCH networks")
-		}
-		if !plan.ZoneID.IsNull() || !plan.InternetAccessEnabled.IsNull() || !plan.MDNSForwardingEnabled.IsNull() {
-			return fmt.Errorf("zone_id, internet_access_enabled, and mdns_forwarding_enabled are only valid for GATEWAY networks")
+func validateNetworkModel(ctx context.Context, plan networkResourceModel, diags *diag.Diagnostics) {
+	if isKnownValue(plan.Management) {
+		switch plan.Management.ValueString() {
+		case "UNMANAGED":
+			validateNetworkUnmanaged(plan, diags)
+		case "GATEWAY":
+			validateNetworkGateway(plan, diags)
+		case "SWITCH":
+			validateNetworkSwitch(plan, diags)
 		}
 	}
 
-	if plan.IPv4Configuration.IsNull() || plan.IPv4Configuration.IsUnknown() {
-		return nil
+	validateNetworkIPv4Configuration(ctx, plan.IPv4Configuration, path.Root("ipv4_configuration"), diags)
+}
+
+func validateNetworkUnmanaged(plan networkResourceModel, diags *diag.Diagnostics) {
+	if isKnownValue(plan.IPv4Configuration) {
+		diags.AddAttributeError(path.Root("ipv4_configuration"), "Invalid attribute for UNMANAGED network", "ipv4_configuration is not supported for UNMANAGED networks")
+	}
+	forbidden := []struct {
+		name  string
+		value attr.Value
+	}{
+		{"isolation_enabled", plan.IsolationEnabled},
+		{"cellular_backup_enabled", plan.CellularBackupEnabled},
+		{"zone_id", plan.ZoneID},
+		{"device_id", plan.DeviceID},
+		{"internet_access_enabled", plan.InternetAccessEnabled},
+		{"mdns_forwarding_enabled", plan.MDNSForwardingEnabled},
+	}
+	for _, field := range forbidden {
+		if isKnownValue(field.value) {
+			diags.AddAttributeError(path.Root(field.name), "Invalid attribute for UNMANAGED network", fmt.Sprintf("%s must not be set for UNMANAGED networks", field.name))
+		}
+	}
+}
+
+func validateNetworkGateway(plan networkResourceModel, diags *diag.Diagnostics) {
+	required := []struct {
+		name  string
+		value attr.Value
+	}{
+		{"ipv4_configuration", plan.IPv4Configuration},
+		{"isolation_enabled", plan.IsolationEnabled},
+		{"cellular_backup_enabled", plan.CellularBackupEnabled},
+		{"internet_access_enabled", plan.InternetAccessEnabled},
+		{"mdns_forwarding_enabled", plan.MDNSForwardingEnabled},
+	}
+	for _, field := range required {
+		if field.value.IsNull() {
+			diags.AddAttributeError(path.Root(field.name), "Missing required attribute", fmt.Sprintf("%s is required for GATEWAY networks", field.name))
+		}
+	}
+	if isKnownValue(plan.DeviceID) {
+		diags.AddAttributeError(path.Root("device_id"), "Invalid attribute for GATEWAY network", "device_id is only valid for SWITCH networks")
+	}
+}
+
+func validateNetworkSwitch(plan networkResourceModel, diags *diag.Diagnostics) {
+	required := []struct {
+		name  string
+		value attr.Value
+	}{
+		{"ipv4_configuration", plan.IPv4Configuration},
+		{"isolation_enabled", plan.IsolationEnabled},
+		{"cellular_backup_enabled", plan.CellularBackupEnabled},
+		{"device_id", plan.DeviceID},
+	}
+	for _, field := range required {
+		if field.value.IsNull() {
+			diags.AddAttributeError(path.Root(field.name), "Missing required attribute", fmt.Sprintf("%s is required for SWITCH networks", field.name))
+		}
+	}
+	forbidden := []struct {
+		name  string
+		value attr.Value
+	}{
+		{"zone_id", plan.ZoneID},
+		{"internet_access_enabled", plan.InternetAccessEnabled},
+		{"mdns_forwarding_enabled", plan.MDNSForwardingEnabled},
+	}
+	for _, field := range forbidden {
+		if isKnownValue(field.value) {
+			diags.AddAttributeError(path.Root(field.name), "Invalid attribute for SWITCH network", fmt.Sprintf("%s is only valid for GATEWAY networks", field.name))
+		}
+	}
+}
+
+func validateNetworkIPv4Configuration(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
 	}
 
 	var ipv4Configuration networkIPv4ConfigurationModel
-	if diags := plan.IPv4Configuration.As(ctx, &ipv4Configuration, basetypes.ObjectAsOptions{}); diags.HasError() {
-		return fmt.Errorf("unable to decode ipv4_configuration")
+	if objDiags := value.As(ctx, &ipv4Configuration, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid IPv4 configuration", "unable to decode ipv4_configuration")
+		return
 	}
 
-	if ipv4Configuration.DHCPConfiguration.IsNull() || ipv4Configuration.DHCPConfiguration.IsUnknown() {
-		return nil
+	validateNetworkDHCPConfiguration(ctx, ipv4Configuration.DHCPConfiguration, at.AtName("dhcp_configuration"), diags)
+}
+
+func validateNetworkDHCPConfiguration(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
 	}
 
-	var dhcpConfiguration networkIPv4DHCPConfigurationModel
-	if diags := ipv4Configuration.DHCPConfiguration.As(ctx, &dhcpConfiguration, basetypes.ObjectAsOptions{}); diags.HasError() {
-		return fmt.Errorf("unable to decode ipv4_configuration.dhcp_configuration")
+	var dhcp networkIPv4DHCPConfigurationModel
+	if objDiags := value.As(ctx, &dhcp, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid DHCP configuration", "unable to decode ipv4_configuration.dhcp_configuration")
+		return
+	}
+	if !isKnownValue(dhcp.Mode) {
+		return
 	}
 
-	switch dhcpConfiguration.Mode.ValueString() {
+	switch dhcp.Mode.ValueString() {
 	case "SERVER":
-		if dhcpConfiguration.StartIPAddress.IsNull() || dhcpConfiguration.EndIPAddress.IsNull() || dhcpConfiguration.LeaseTimeSeconds.IsNull() {
-			return fmt.Errorf("start_ip_address, end_ip_address, and lease_time_seconds are required when dhcp_configuration.mode is SERVER")
+		if dhcp.StartIPAddress.IsNull() {
+			diags.AddAttributeError(at.AtName("start_ip_address"), "Missing required attribute", "start_ip_address is required when dhcp_configuration.mode is SERVER")
+		}
+		if dhcp.EndIPAddress.IsNull() {
+			diags.AddAttributeError(at.AtName("end_ip_address"), "Missing required attribute", "end_ip_address is required when dhcp_configuration.mode is SERVER")
+		}
+		if dhcp.LeaseTimeSeconds.IsNull() {
+			diags.AddAttributeError(at.AtName("lease_time_seconds"), "Missing required attribute", "lease_time_seconds is required when dhcp_configuration.mode is SERVER")
 		}
 	case "RELAY":
-		if dhcpConfiguration.DHCPServerIPAddresses.IsNull() {
-			return fmt.Errorf("dhcp_server_ip_addresses is required when dhcp_configuration.mode is RELAY")
+		if dhcp.DHCPServerIPAddresses.IsNull() {
+			diags.AddAttributeError(at.AtName("dhcp_server_ip_addresses"), "Missing required attribute", "dhcp_server_ip_addresses is required when dhcp_configuration.mode is RELAY")
 		}
-	default:
-		return fmt.Errorf("dhcp_configuration.mode must be SERVER or RELAY")
 	}
-
-	return nil
 }
 
 // flattenNetworkDHCPGuarding preserves real trusted servers while discarding

@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
@@ -20,9 +21,23 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*wifiBroadcastResource)(nil)
-	_ resource.ResourceWithConfigure   = (*wifiBroadcastResource)(nil)
-	_ resource.ResourceWithImportState = (*wifiBroadcastResource)(nil)
+	_ resource.Resource                   = (*wifiBroadcastResource)(nil)
+	_ resource.ResourceWithConfigure      = (*wifiBroadcastResource)(nil)
+	_ resource.ResourceWithImportState    = (*wifiBroadcastResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*wifiBroadcastResource)(nil)
+)
+
+var (
+	wifiBroadcastTypes   = stringOneOf{"STANDARD", "IOT_OPTIMIZED"}
+	wifiNetworkTypes     = stringOneOf{"NATIVE", "SPECIFIC"}
+	wifiSecurityTypes    = stringOneOf{"OPEN", "WPA2_PERSONAL", "WPA3_PERSONAL", "WPA2_WPA3_PERSONAL", "WPA2_ENTERPRISE", "WPA2_WPA3_ENTERPRISE", "WPA3_ENTERPRISE"}
+	wifiEncryptionModes  = stringOneOf{"ENHANCED_OPEN", "ENHANCED_OPEN_WITH_TRANSITION"}
+	wifiNASIDTypes       = stringOneOf{"DERIVED", "USER_DEFINED"}
+	wifiNASIDSources     = stringOneOf{"DEVICE_MAC_ADDRESS", "DEVICE_NAME", "SITE_NAME", "BSSID"}
+	wifiMACAuthFormats   = stringOneOf{"UPPERCASE_NOT_SEPARATED", "UPPERCASE_DASH_SEPARATED", "UPPERCASE_COLON_SEPARATED", "LOWERCASE_NOT_SEPARATED", "LOWERCASE_COLON_SEPARATED", "LOWERCASE_DASH_SEPARATED"}
+	wifiSecurityModes    = stringOneOf{"DEFAULT", "HIGH_SECURITY_192_BIT"}
+	wifiDeviceFilterType = stringOneOf{"DEVICE_TAGS", "DEVICES"}
+	wifiDNSAssistModes   = stringOneOf{"AUTO", "MANUAL"}
 )
 
 type wifiBroadcastResource struct {
@@ -201,14 +216,17 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Validators:          []validator.String{stringNotEmpty{}},
 				MarkdownDescription: "Site UUID that owns the WiFi broadcast. Changing the site replaces the WiFi broadcast.",
 			},
 			"type": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{wifiBroadcastTypes},
 				MarkdownDescription: "Broadcast type. Supported values: `STANDARD`, `IOT_OPTIMIZED`.",
 			},
 			"name": schema.StringAttribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"enabled": schema.BoolAttribute{
 				Required: true,
@@ -219,6 +237,7 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
 						Required:            true,
+						Validators:          []validator.String{wifiNetworkTypes},
 						MarkdownDescription: "WiFi network binding. Supported values: `NATIVE`, `SPECIFIC`.",
 					},
 					"network_id": schema.StringAttribute{
@@ -231,6 +250,7 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
 						Required:            true,
+						Validators:          []validator.String{wifiSecurityTypes},
 						MarkdownDescription: "Security mode. Supported values: `OPEN`, `WPA2_PERSONAL`, `WPA3_PERSONAL`, `WPA2_WPA3_PERSONAL`, `WPA2_ENTERPRISE`, `WPA2_WPA3_ENTERPRISE`, `WPA3_ENTERPRISE`.",
 					},
 					"passphrase": schema.StringAttribute{
@@ -239,6 +259,7 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 					},
 					"encryption": schema.StringAttribute{
 						Optional:            true,
+						Validators:          []validator.String{wifiEncryptionModes},
 						MarkdownDescription: "Open security encryption mode. Supported values for `OPEN` security: `ENHANCED_OPEN`, `ENHANCED_OPEN_WITH_TRANSITION`. Leave unset for plain open WiFi.",
 					},
 					"pmf_mode": schema.StringAttribute{
@@ -272,19 +293,19 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 					"radius_configuration": schema.SingleNestedAttribute{
 						Optional: true,
 						Attributes: map[string]schema.Attribute{
-							"profile_id": schema.StringAttribute{Required: true},
+							"profile_id": schema.StringAttribute{Required: true, Validators: []validator.String{stringNotEmpty{}}},
 							"nas_id": schema.SingleNestedAttribute{
 								Required: true,
 								Attributes: map[string]schema.Attribute{
-									"type":   schema.StringAttribute{Required: true},
-									"source": schema.StringAttribute{Optional: true},
+									"type":   schema.StringAttribute{Required: true, Validators: []validator.String{wifiNASIDTypes}},
+									"source": schema.StringAttribute{Optional: true, Validators: []validator.String{wifiNASIDSources}},
 									"value":  schema.StringAttribute{Optional: true},
 								},
 							},
 							"mac_authentication_configuration": schema.SingleNestedAttribute{
 								Optional: true,
 								Attributes: map[string]schema.Attribute{
-									"mac_address_format": schema.StringAttribute{Required: true},
+									"mac_address_format": schema.StringAttribute{Required: true, Validators: []validator.String{wifiMACAuthFormats}},
 								},
 							},
 						},
@@ -292,6 +313,7 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 					"coa_enabled": schema.BoolAttribute{Optional: true},
 					"security_mode": schema.StringAttribute{
 						Optional:            true,
+						Validators:          []validator.String{wifiSecurityModes},
 						MarkdownDescription: "WPA3 Enterprise security mode. Supported values: `DEFAULT`, `HIGH_SECURITY_192_BIT`.",
 					},
 					"preshared_keys": schema.ListNestedAttribute{
@@ -301,7 +323,7 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 							"network": schema.SingleNestedAttribute{
 								Required: true,
 								Attributes: map[string]schema.Attribute{
-									"type":       schema.StringAttribute{Required: true},
+									"type":       schema.StringAttribute{Required: true, Validators: []validator.String{wifiNetworkTypes}},
 									"network_id": schema.StringAttribute{Optional: true},
 								},
 							},
@@ -336,6 +358,7 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 				Attributes: map[string]schema.Attribute{
 					"type": schema.StringAttribute{
 						Required:            true,
+						Validators:          []validator.String{wifiDeviceFilterType},
 						MarkdownDescription: "Broadcasting device filter type. Current supported value: `DEVICE_TAGS`.",
 					},
 					"device_tag_ids": schema.SetAttribute{
@@ -382,7 +405,8 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 				MarkdownDescription: "DNS assistance configuration for `STANDARD` WiFi broadcasts. Supported modes: `AUTO`, `MANUAL`.",
 				Attributes: map[string]schema.Attribute{
 					"mode": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{wifiDNSAssistModes},
 					},
 					"servers": schema.ListAttribute{
 						Optional:    true,
@@ -397,8 +421,6 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 func (r *wifiBroadcastResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
 	r.providerData = configureResource(request, response)
 }
-
-var _ resource.ResourceWithValidateConfig = &wifiBroadcastResource{}
 
 func (r *wifiBroadcastResource) ValidateConfig(ctx context.Context, request resource.ValidateConfigRequest, response *resource.ValidateConfigResponse) {
 	var config wifiBroadcastResourceModel
@@ -415,14 +437,17 @@ func (r *wifiBroadcastResource) ValidateConfig(ctx context.Context, request reso
 		)
 	}
 
-	if err := validateWifiBroadcastModel(ctx, config); err != nil {
-		response.Diagnostics.AddError("Invalid WiFi broadcast configuration", err.Error())
-	}
+	validateWifiBroadcastModel(ctx, config, &response.Diagnostics)
 }
 
 func (r *wifiBroadcastResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan wifiBroadcastResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateWifiBroadcastModel(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -468,6 +493,11 @@ func (r *wifiBroadcastResource) Update(ctx context.Context, request resource.Upd
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
 	var state wifiBroadcastResourceModel
 	response.Diagnostics.Append(request.State.Get(ctx, &state)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateWifiBroadcastModel(ctx, plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
@@ -520,13 +550,6 @@ func (r *wifiBroadcastResource) expandWifiBroadcast(ctx context.Context, plan wi
 		BSSTransitionEnabled:                boolPointerValue(plan.BSSTransitionEnabled),
 		Channel2GLockedTo6:                  boolPointerValue(plan.Channel2GLockedTo6),
 		DTIMPeriod2GLockedTo3:               boolPointerValue(plan.DTIMPeriod2GLockedTo3),
-	}
-
-	// ValidateConfig already ran these rules at plan time, skipping any whose
-	// inputs were unknown. Run them again now that every value is known.
-	if err := validateWifiBroadcastModel(ctx, plan); err != nil {
-		diags.AddError("Invalid WiFi broadcast configuration", err.Error())
-		return broadcast
 	}
 
 	if !plan.Network.IsNull() && !plan.Network.IsUnknown() {
@@ -720,232 +743,268 @@ func preserveWifiSecuritySecrets(ctx context.Context, security *client.WifiSecur
 	}
 }
 
-func validateWifiBroadcastModel(ctx context.Context, plan wifiBroadcastResourceModel) error {
+func validateWifiBroadcastModel(ctx context.Context, plan wifiBroadcastResourceModel, diags *diag.Diagnostics) {
 	// ValidateConfig calls this with values that may be unknown until apply.
 	// Every rule that depends on an unknown value is skipped here and enforced
-	// when expandWifiBroadcast calls this again with the final values.
-	if plan.Type.IsUnknown() || !isKnownValue(plan.SecurityConfiguration) {
-		return nil
+	// when Create/Update calls this again with the final values.
+	if !isKnownValue(plan.Type) || !isKnownValue(plan.SecurityConfiguration) {
+		return
 	}
 
 	broadcastType := plan.Type.ValueString()
 	if broadcastType != "STANDARD" && broadcastType != "IOT_OPTIMIZED" {
-		return fmt.Errorf("type must be STANDARD or IOT_OPTIMIZED")
+		return
 	}
 
 	var security wifiSecurityConfigurationModel
-	if diags := plan.SecurityConfiguration.As(ctx, &security, basetypes.ObjectAsOptions{}); diags.HasError() {
-		return fmt.Errorf("unable to decode security_configuration block")
+	if objDiags := plan.SecurityConfiguration.As(ctx, &security, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(path.Root("security_configuration"), "Invalid security configuration", "unable to decode security_configuration block")
+		return
 	}
-	if security.Type.IsUnknown() {
-		return nil
+	if !isKnownValue(security.Type) {
+		return
 	}
 
+	validateWifiBroadcastNetworkBinding(ctx, plan.Network, security.PresharedKeys, path.Root("network"), diags)
+	validateWifiBroadcastSecurity(ctx, broadcastType, security, path.Root("security_configuration"), diags)
+	validateWifiBroadcastTypeAttributes(ctx, broadcastType, plan, diags)
+	validateWifiDNSAssistanceConfiguration(ctx, plan.DNSAssistanceConfiguration, path.Root("dns_assistance_configuration"), diags)
+	validateWifiBroadcastingDeviceFilter(ctx, plan.BroadcastingDeviceFilter, path.Root("broadcasting_device_filter"), diags)
+}
+
+func validateWifiBroadcastNetworkBinding(ctx context.Context, networkVal types.Object, presharedKeys types.List, at path.Path, diags *diag.Diagnostics) {
 	switch {
-	case security.PresharedKeys.IsUnknown():
+	case presharedKeys.IsUnknown():
 		// Whether network is allowed depends on the list; decided at apply.
-	case !security.PresharedKeys.IsNull():
-		if isKnownValue(plan.Network) {
-			return fmt.Errorf("network must not be set when security_configuration.preshared_keys is set, because each preshared key carries its own network")
+	case !presharedKeys.IsNull():
+		if isKnownValue(networkVal) {
+			diags.AddAttributeError(at, "Conflicting network binding", "network must not be set when security_configuration.preshared_keys is set, because each preshared key carries its own network")
 		}
-	case plan.Network.IsNull():
-		return fmt.Errorf("network is required unless security_configuration.preshared_keys is set")
+	case networkVal.IsNull():
+		diags.AddAttributeError(at, "Missing network binding", "network is required unless security_configuration.preshared_keys is set")
 	}
 
-	if isKnownValue(plan.Network) {
-		var network wifiNetworkModel
-		if diags := plan.Network.As(ctx, &network, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode network block")
-		}
+	validateWifiNetworkObject(ctx, networkVal, at, diags)
+}
 
-		if !network.Type.IsUnknown() {
-			switch network.Type.ValueString() {
-			case "NATIVE":
-				if isKnownValue(network.NetworkID) {
-					return fmt.Errorf("network.network_id must not be set when network.type is NATIVE")
-				}
-			case "SPECIFIC":
-				if network.NetworkID.IsNull() {
-					return fmt.Errorf("network.network_id is required when network.type is SPECIFIC")
-				}
-			default:
-				return fmt.Errorf("network.type must be NATIVE or SPECIFIC")
-			}
-		}
+func validateWifiNetworkObject(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
 	}
 
-	switch security.Type.ValueString() {
+	var network wifiNetworkModel
+	if objDiags := value.As(ctx, &network, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid network block", fmt.Sprintf("unable to decode %s block", at.String()))
+		return
+	}
+	if !isKnownValue(network.Type) {
+		return
+	}
+
+	switch network.Type.ValueString() {
+	case "NATIVE":
+		if isKnownValue(network.NetworkID) {
+			diags.AddAttributeError(at.AtName("network_id"), "Invalid network ID", fmt.Sprintf("%s.network_id must not be set when %s.type is NATIVE", at.String(), at.String()))
+		}
+	case "SPECIFIC":
+		if network.NetworkID.IsNull() {
+			diags.AddAttributeError(at.AtName("network_id"), "Missing network ID", fmt.Sprintf("%s.network_id is required when %s.type is SPECIFIC", at.String(), at.String()))
+		}
+	}
+}
+
+func validateWifiBroadcastSecurity(ctx context.Context, broadcastType string, security wifiSecurityConfigurationModel, at path.Path, diags *diag.Diagnostics) {
+	securityType := security.Type.ValueString()
+	switch securityType {
 	case "OPEN":
-		if err := rejectSecurityFields(security, "OPEN", "passphrase", "coa_enabled", "security_mode", "preshared_keys"); err != nil {
-			return err
-		}
+		rejectSecurityFields(security, securityType, at, diags, "passphrase", "coa_enabled", "security_mode", "preshared_keys")
 	case "WPA2_PERSONAL":
-		if security.Passphrase.IsNull() && security.PresharedKeys.IsNull() && security.RadiusConfiguration.IsNull() {
-			return fmt.Errorf("security_configuration.passphrase, preshared_keys, or radius_configuration is required for WPA2_PERSONAL")
-		}
-		if isKnownValue(security.Passphrase) && isKnownValue(security.PresharedKeys) {
-			return fmt.Errorf("security_configuration.passphrase and security_configuration.preshared_keys are mutually exclusive")
-		}
-		if err := rejectSecurityFields(security, "WPA2_PERSONAL", "encryption", "coa_enabled", "security_mode"); err != nil {
-			return err
-		}
-		if err := validateWifiPresharedKeys(ctx, security.PresharedKeys); err != nil {
-			return err
-		}
+		validateWifiWPA2PersonalSecurity(ctx, security, at, diags)
 	case "WPA3_PERSONAL":
-		if err := rejectIoTRestrictedSecurityType(broadcastType, security.Type.ValueString()); err != nil {
-			return err
-		}
-		if security.Passphrase.IsNull() || security.SAEConfiguration.IsNull() {
-			return fmt.Errorf("security_configuration.passphrase and security_configuration.sae_configuration are required for WPA3_PERSONAL")
-		}
-		if err := rejectSecurityFields(security, "WPA3_PERSONAL", "encryption", "coa_enabled", "security_mode", "preshared_keys"); err != nil {
-			return err
-		}
+		rejectIoTRestrictedSecurityType(broadcastType, securityType, at.AtName("type"), diags)
+		validateWifiRequiredSecurityFields(at, diags, "security_configuration.passphrase and security_configuration.sae_configuration are required for WPA3_PERSONAL",
+			namedAttr{"passphrase", security.Passphrase},
+			namedAttr{"sae_configuration", security.SAEConfiguration},
+		)
+		rejectSecurityFields(security, securityType, at, diags, "encryption", "coa_enabled", "security_mode", "preshared_keys")
 	case "WPA2_WPA3_PERSONAL":
-		if err := rejectIoTRestrictedSecurityType(broadcastType, security.Type.ValueString()); err != nil {
-			return err
-		}
-		if security.Passphrase.IsNull() || security.PMFMode.IsNull() || security.SAEConfiguration.IsNull() || security.WPA3FastRoamingEnabled.IsNull() {
-			return fmt.Errorf("security_configuration.passphrase, pmf_mode, sae_configuration, and wpa3_fast_roaming_enabled are required for WPA2_WPA3_PERSONAL")
-		}
-		if err := rejectSecurityFields(security, "WPA2_WPA3_PERSONAL", "encryption", "coa_enabled", "security_mode", "preshared_keys"); err != nil {
-			return err
-		}
-	case "WPA2_ENTERPRISE":
-		if security.RadiusConfiguration.IsNull() || security.CoAEnabled.IsNull() {
-			return fmt.Errorf("security_configuration.radius_configuration and security_configuration.coa_enabled are required for WPA2_ENTERPRISE")
-		}
-		if err := rejectSecurityFields(security, "WPA2_ENTERPRISE", "passphrase", "encryption", "wpa3_fast_roaming_enabled", "sae_configuration", "security_mode", "preshared_keys"); err != nil {
-			return err
-		}
-	case "WPA2_WPA3_ENTERPRISE":
-		if err := rejectIoTRestrictedSecurityType(broadcastType, security.Type.ValueString()); err != nil {
-			return err
-		}
-		if security.RadiusConfiguration.IsNull() || security.CoAEnabled.IsNull() || security.PMFMode.IsNull() || security.WPA3FastRoamingEnabled.IsNull() {
-			return fmt.Errorf("security_configuration.radius_configuration, coa_enabled, pmf_mode, and wpa3_fast_roaming_enabled are required for WPA2_WPA3_ENTERPRISE")
-		}
-		if err := rejectSecurityFields(security, "WPA2_WPA3_ENTERPRISE", "passphrase", "encryption", "sae_configuration", "security_mode", "preshared_keys"); err != nil {
-			return err
-		}
-	case "WPA3_ENTERPRISE":
-		if err := rejectIoTRestrictedSecurityType(broadcastType, security.Type.ValueString()); err != nil {
-			return err
-		}
-		if security.RadiusConfiguration.IsNull() || security.CoAEnabled.IsNull() || security.SecurityMode.IsNull() {
-			return fmt.Errorf("security_configuration.radius_configuration, coa_enabled, and security_mode are required for WPA3_ENTERPRISE")
-		}
-		if err := rejectSecurityFields(security, "WPA3_ENTERPRISE", "passphrase", "encryption", "pmf_mode", "wpa3_fast_roaming_enabled", "sae_configuration", "preshared_keys"); err != nil {
-			return err
-		}
+		rejectIoTRestrictedSecurityType(broadcastType, securityType, at.AtName("type"), diags)
+		validateWifiRequiredSecurityFields(at, diags, "security_configuration.passphrase, pmf_mode, sae_configuration, and wpa3_fast_roaming_enabled are required for WPA2_WPA3_PERSONAL",
+			namedAttr{"passphrase", security.Passphrase},
+			namedAttr{"pmf_mode", security.PMFMode},
+			namedAttr{"sae_configuration", security.SAEConfiguration},
+			namedAttr{"wpa3_fast_roaming_enabled", security.WPA3FastRoamingEnabled},
+		)
+		rejectSecurityFields(security, securityType, at, diags, "encryption", "coa_enabled", "security_mode", "preshared_keys")
+	case "WPA2_ENTERPRISE", "WPA2_WPA3_ENTERPRISE", "WPA3_ENTERPRISE":
+		validateWifiEnterpriseSecurity(broadcastType, security, at, diags)
 	default:
-		return fmt.Errorf("security_configuration.type must be OPEN, WPA2_PERSONAL, WPA3_PERSONAL, WPA2_WPA3_PERSONAL, WPA2_ENTERPRISE, WPA2_WPA3_ENTERPRISE, or WPA3_ENTERPRISE")
+		return
 	}
 
-	if isKnownValue(security.RadiusConfiguration) {
-		if err := validateWifiRadiusConfiguration(ctx, security.RadiusConfiguration); err != nil {
-			return err
-		}
-		if isNonEnterpriseSecurityType(security.Type.ValueString()) {
-			var radius wifiRadiusConfigurationModel
-			if diags := security.RadiusConfiguration.As(ctx, &radius, basetypes.ObjectAsOptions{}); diags.HasError() || radius.MACAuthenticationConfiguration.IsNull() {
-				return fmt.Errorf("security_configuration.radius_configuration.mac_authentication_configuration is required for non-Enterprise security")
-			}
-		}
-	}
-	if err := validateWifiSecurityMode(security.SecurityMode); err != nil {
-		return err
-	}
+	validateWifiRadiusConfiguration(ctx, security.RadiusConfiguration, securityType, at.AtName("radius_configuration"), diags)
+	validateWifiSecurityOptionalEnums(security, at, diags)
+}
 
-	if isKnownValue(security.Encryption) {
-		if security.Type.ValueString() != "OPEN" {
-			return fmt.Errorf("security_configuration.encryption is only valid when security_configuration.type is OPEN")
-		}
-		switch security.Encryption.ValueString() {
-		case "ENHANCED_OPEN", "ENHANCED_OPEN_WITH_TRANSITION":
-		default:
-			return fmt.Errorf("security_configuration.encryption must be ENHANCED_OPEN or ENHANCED_OPEN_WITH_TRANSITION")
+type namedAttr struct {
+	name  string
+	value attr.Value
+}
+
+func validateWifiRequiredSecurityFields(at path.Path, diags *diag.Diagnostics, detail string, fields ...namedAttr) {
+	for _, field := range fields {
+		if field.value.IsNull() {
+			diags.AddAttributeError(at.AtName(field.name), "Missing required security attribute", detail)
 		}
 	}
+}
 
-	if security.PMFMode.ValueString() != "" && security.PMFMode.ValueString() != "OPTIONAL" && security.PMFMode.ValueString() != "REQUIRED" {
-		return fmt.Errorf("security_configuration.pmf_mode must be OPTIONAL or REQUIRED")
+func validateWifiWPA2PersonalSecurity(ctx context.Context, security wifiSecurityConfigurationModel, at path.Path, diags *diag.Diagnostics) {
+	if security.Passphrase.IsNull() && security.PresharedKeys.IsNull() && security.RadiusConfiguration.IsNull() {
+		diags.AddAttributeError(at, "Missing required security attribute", "security_configuration.passphrase, preshared_keys, or radius_configuration is required for WPA2_PERSONAL")
 	}
+	if isKnownValue(security.Passphrase) && isKnownValue(security.PresharedKeys) {
+		diags.AddAttributeError(at.AtName("passphrase"), "Conflicting security attributes", "security_configuration.passphrase and security_configuration.preshared_keys are mutually exclusive")
+	}
+	rejectSecurityFields(security, "WPA2_PERSONAL", at, diags, "encryption", "coa_enabled", "security_mode")
+	validateWifiPresharedKeys(ctx, security.PresharedKeys, at.AtName("preshared_keys"), diags)
+}
 
+func validateWifiEnterpriseSecurity(broadcastType string, security wifiSecurityConfigurationModel, at path.Path, diags *diag.Diagnostics) {
+	securityType := security.Type.ValueString()
+	switch securityType {
+	case "WPA2_ENTERPRISE":
+		validateWifiRequiredSecurityFields(at, diags, "security_configuration.radius_configuration and security_configuration.coa_enabled are required for WPA2_ENTERPRISE",
+			namedAttr{"radius_configuration", security.RadiusConfiguration},
+			namedAttr{"coa_enabled", security.CoAEnabled},
+		)
+		rejectSecurityFields(security, securityType, at, diags, "passphrase", "encryption", "wpa3_fast_roaming_enabled", "sae_configuration", "security_mode", "preshared_keys")
+	case "WPA2_WPA3_ENTERPRISE":
+		rejectIoTRestrictedSecurityType(broadcastType, securityType, at.AtName("type"), diags)
+		validateWifiRequiredSecurityFields(at, diags, "security_configuration.radius_configuration, coa_enabled, pmf_mode, and wpa3_fast_roaming_enabled are required for WPA2_WPA3_ENTERPRISE",
+			namedAttr{"radius_configuration", security.RadiusConfiguration},
+			namedAttr{"coa_enabled", security.CoAEnabled},
+			namedAttr{"pmf_mode", security.PMFMode},
+			namedAttr{"wpa3_fast_roaming_enabled", security.WPA3FastRoamingEnabled},
+		)
+		rejectSecurityFields(security, securityType, at, diags, "passphrase", "encryption", "sae_configuration", "security_mode", "preshared_keys")
+	case "WPA3_ENTERPRISE":
+		rejectIoTRestrictedSecurityType(broadcastType, securityType, at.AtName("type"), diags)
+		validateWifiRequiredSecurityFields(at, diags, "security_configuration.radius_configuration, coa_enabled, and security_mode are required for WPA3_ENTERPRISE",
+			namedAttr{"radius_configuration", security.RadiusConfiguration},
+			namedAttr{"coa_enabled", security.CoAEnabled},
+			namedAttr{"security_mode", security.SecurityMode},
+		)
+		rejectSecurityFields(security, securityType, at, diags, "passphrase", "encryption", "pmf_mode", "wpa3_fast_roaming_enabled", "sae_configuration", "preshared_keys")
+	}
+}
+
+func validateWifiSecurityOptionalEnums(security wifiSecurityConfigurationModel, at path.Path, diags *diag.Diagnostics) {
+	if isKnownValue(security.PMFMode) {
+		if pmf := security.PMFMode.ValueString(); pmf != "" && pmf != "OPTIONAL" && pmf != "REQUIRED" {
+			diags.AddAttributeError(at.AtName("pmf_mode"), "Invalid PMF mode", "security_configuration.pmf_mode must be OPTIONAL or REQUIRED")
+		}
+	}
+}
+
+func validateWifiBroadcastTypeAttributes(ctx context.Context, broadcastType string, plan wifiBroadcastResourceModel, diags *diag.Diagnostics) {
 	if broadcastType == "STANDARD" {
-		if plan.BroadcastingFrequenciesGHz.IsNull() || plan.AdvertiseDeviceName.IsNull() || plan.ARPProxyEnabled.IsNull() || plan.BSSTransitionEnabled.IsNull() {
-			return fmt.Errorf("broadcasting_frequencies_ghz, advertise_device_name, arp_proxy_enabled, and bss_transition_enabled are required for STANDARD broadcasts")
+		required := []namedAttr{
+			{"broadcasting_frequencies_ghz", plan.BroadcastingFrequenciesGHz},
+			{"advertise_device_name", plan.AdvertiseDeviceName},
+			{"arp_proxy_enabled", plan.ARPProxyEnabled},
+			{"bss_transition_enabled", plan.BSSTransitionEnabled},
+		}
+		for _, field := range required {
+			if field.value.IsNull() {
+				diags.AddAttributeError(path.Root(field.name), "Missing required attribute", "broadcasting_frequencies_ghz, advertise_device_name, arp_proxy_enabled, and bss_transition_enabled are required for STANDARD broadcasts")
+			}
 		}
 		if isKnownValue(plan.BroadcastingFrequenciesGHz) {
 			if err := validateWifiFrequencies(ctx, plan.BroadcastingFrequenciesGHz); err != nil {
-				return err
+				diags.AddAttributeError(path.Root("broadcasting_frequencies_ghz"), "Invalid broadcasting frequencies", err.Error())
 			}
 		}
-	} else {
-		if isKnownValue(plan.BroadcastingFrequenciesGHz) || isKnownValue(plan.AdvertiseDeviceName) || isKnownValue(plan.ARPProxyEnabled) || isKnownValue(plan.BSSTransitionEnabled) || isKnownValue(plan.BandSteeringEnabled) || isKnownValue(plan.DNSAssistanceConfiguration) {
-			return fmt.Errorf("standard-only attributes must not be set for IOT_OPTIMIZED broadcasts")
-		}
+		return
 	}
 
-	if !plan.DNSAssistanceConfiguration.IsNull() && !plan.DNSAssistanceConfiguration.IsUnknown() {
-		var dnsAssistance wifiDNSAssistanceConfigurationModel
-		if diags := plan.DNSAssistanceConfiguration.As(ctx, &dnsAssistance, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode dns_assistance_configuration block")
-		}
-
-		if !dnsAssistance.Mode.IsUnknown() {
-			switch dnsAssistance.Mode.ValueString() {
-			case "AUTO":
-				if isKnownValue(dnsAssistance.Servers) {
-					return fmt.Errorf("dns_assistance_configuration.servers must not be set when mode is AUTO")
-				}
-			case "MANUAL":
-				if dnsAssistance.Servers.IsNull() {
-					return fmt.Errorf("dns_assistance_configuration.servers is required when mode is MANUAL")
-				}
-				if len(dnsAssistance.Servers.Elements()) > 2 {
-					return fmt.Errorf("dns_assistance_configuration.servers supports at most two DNS servers")
-				}
-			default:
-				return fmt.Errorf("dns_assistance_configuration.mode must be AUTO or MANUAL")
-			}
+	standardOnly := []namedAttr{
+		{"broadcasting_frequencies_ghz", plan.BroadcastingFrequenciesGHz},
+		{"advertise_device_name", plan.AdvertiseDeviceName},
+		{"arp_proxy_enabled", plan.ARPProxyEnabled},
+		{"bss_transition_enabled", plan.BSSTransitionEnabled},
+		{"band_steering_enabled", plan.BandSteeringEnabled},
+		{"dns_assistance_configuration", plan.DNSAssistanceConfiguration},
+	}
+	for _, field := range standardOnly {
+		if isKnownValue(field.value) {
+			diags.AddAttributeError(path.Root(field.name), "Invalid attribute for IOT_OPTIMIZED broadcast", "standard-only attributes must not be set for IOT_OPTIMIZED broadcasts")
 		}
 	}
+}
 
-	if !plan.BroadcastingDeviceFilter.IsNull() && !plan.BroadcastingDeviceFilter.IsUnknown() {
-		var deviceFilter wifiBroadcastingDeviceFilterModel
-		if diags := plan.BroadcastingDeviceFilter.As(ctx, &deviceFilter, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode broadcasting_device_filter block")
-		}
-
-		if !deviceFilter.Type.IsUnknown() {
-			if deviceFilter.Type.IsNull() || deviceFilter.Type.ValueString() == "" {
-				return fmt.Errorf("broadcasting_device_filter.type must not be empty")
-			}
-
-			if deviceFilter.Type.ValueString() == "DEVICE_TAGS" {
-				if !deviceFilter.DeviceTagIDs.IsUnknown() && len(deviceFilter.DeviceTagIDs.Elements()) == 0 {
-					return fmt.Errorf("broadcasting_device_filter.device_tag_ids must contain at least one device tag id when type is DEVICE_TAGS")
-				}
-			} else if isKnownValue(deviceFilter.DeviceTagIDs) {
-				return fmt.Errorf("broadcasting_device_filter.device_tag_ids is only supported when broadcasting_device_filter.type is DEVICE_TAGS")
-			}
-		}
+func validateWifiDNSAssistanceConfiguration(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
 	}
 
-	return nil
+	var dnsAssistance wifiDNSAssistanceConfigurationModel
+	if objDiags := value.As(ctx, &dnsAssistance, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid DNS assistance configuration", "unable to decode dns_assistance_configuration block")
+		return
+	}
+	if !isKnownValue(dnsAssistance.Mode) {
+		return
+	}
+
+	switch dnsAssistance.Mode.ValueString() {
+	case "AUTO":
+		if isKnownValue(dnsAssistance.Servers) {
+			diags.AddAttributeError(at.AtName("servers"), "Invalid DNS servers", "dns_assistance_configuration.servers must not be set when mode is AUTO")
+		}
+	case "MANUAL":
+		if dnsAssistance.Servers.IsNull() {
+			diags.AddAttributeError(at.AtName("servers"), "Missing DNS servers", "dns_assistance_configuration.servers is required when mode is MANUAL")
+		} else if !dnsAssistance.Servers.IsUnknown() && len(dnsAssistance.Servers.Elements()) > 2 {
+			diags.AddAttributeError(at.AtName("servers"), "Too many DNS servers", "dns_assistance_configuration.servers supports at most two DNS servers")
+		}
+	}
+}
+
+func validateWifiBroadcastingDeviceFilter(ctx context.Context, value types.Object, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(value) {
+		return
+	}
+
+	var deviceFilter wifiBroadcastingDeviceFilterModel
+	if objDiags := value.As(ctx, &deviceFilter, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid device filter", "unable to decode broadcasting_device_filter block")
+		return
+	}
+	if !isKnownValue(deviceFilter.Type) || deviceFilter.Type.ValueString() == "" {
+		return
+	}
+
+	if deviceFilter.Type.ValueString() == "DEVICE_TAGS" {
+		if !deviceFilter.DeviceTagIDs.IsUnknown() && len(deviceFilter.DeviceTagIDs.Elements()) == 0 {
+			diags.AddAttributeError(at.AtName("device_tag_ids"), "Missing device tag IDs", "broadcasting_device_filter.device_tag_ids must contain at least one device tag id when type is DEVICE_TAGS")
+		}
+		return
+	}
+	if isKnownValue(deviceFilter.DeviceTagIDs) {
+		diags.AddAttributeError(at.AtName("device_tag_ids"), "Invalid device tag IDs", "broadcasting_device_filter.device_tag_ids is only supported when broadcasting_device_filter.type is DEVICE_TAGS")
+	}
 }
 
 // rejectIoTRestrictedSecurityType rejects WPA3 and mixed WPA2/WPA3 modes on
 // IOT_OPTIMIZED broadcasts. Live controllers reject those with
 // "IoT optimized WiFi requires any of [open security, WPA2 personal security,
 // WPA2 enterprise security]" and also forbid PMF, which mixed modes need.
-func rejectIoTRestrictedSecurityType(broadcastType, securityType string) error {
+func rejectIoTRestrictedSecurityType(broadcastType, securityType string, at path.Path, diags *diag.Diagnostics) {
 	if broadcastType != "IOT_OPTIMIZED" {
-		return nil
+		return
 	}
-	return fmt.Errorf("security_configuration.type %s is not supported for IOT_OPTIMIZED broadcasts; use OPEN, WPA2_PERSONAL, or WPA2_ENTERPRISE", securityType)
+	diags.AddAttributeError(at, "Unsupported security type for IOT_OPTIMIZED broadcast", fmt.Sprintf("security_configuration.type %s is not supported for IOT_OPTIMIZED broadcasts; use OPEN, WPA2_PERSONAL, or WPA2_ENTERPRISE", securityType))
 }
 
 // wifiDeprecationRemovalVersion is the release in which the deprecated
@@ -1011,13 +1070,6 @@ func wifiBroadcastDeprecations(ctx context.Context, model wifiBroadcastResourceM
 	return deprecations
 }
 
-func validateWifiSecurityMode(value types.String) error {
-	if value.IsNull() || value.IsUnknown() || value.ValueString() == "DEFAULT" || value.ValueString() == "HIGH_SECURITY_192_BIT" {
-		return nil
-	}
-	return fmt.Errorf("security_configuration.security_mode must be DEFAULT or HIGH_SECURITY_192_BIT")
-}
-
 func isNonEnterpriseSecurityType(value string) bool {
 	switch value {
 	case "OPEN", "WPA2_PERSONAL", "WPA3_PERSONAL", "WPA2_WPA3_PERSONAL":
@@ -1050,114 +1102,75 @@ func securityFieldsSet(security wifiSecurityConfigurationModel) map[string]bool 
 	}
 }
 
-func rejectSecurityFields(security wifiSecurityConfigurationModel, securityType string, fields ...string) error {
+func rejectSecurityFields(security wifiSecurityConfigurationModel, securityType string, at path.Path, diags *diag.Diagnostics, fields ...string) {
 	set := securityFieldsSet(security)
 	for _, field := range fields {
 		if set[field] {
-			return fmt.Errorf("security_configuration.%s is not valid for %s", field, securityType)
+			diags.AddAttributeError(at.AtName(field), "Invalid WiFi security attribute", fmt.Sprintf("security_configuration.%s is not valid for %s", field, securityType))
 		}
 	}
-	return nil
 }
 
-func validateWifiRadiusConfiguration(ctx context.Context, value types.Object) error {
+func validateWifiRadiusConfiguration(ctx context.Context, value types.Object, securityType string, at path.Path, diags *diag.Diagnostics) {
 	if !isKnownValue(value) {
-		return nil
+		return
 	}
 	var radius wifiRadiusConfigurationModel
-	if diags := value.As(ctx, &radius, basetypes.ObjectAsOptions{}); diags.HasError() {
-		return fmt.Errorf("unable to decode security_configuration.radius_configuration")
+	if objDiags := value.As(ctx, &radius, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+		diags.AddAttributeError(at, "Invalid RADIUS configuration", "unable to decode security_configuration.radius_configuration")
+		return
+	}
+	if isNonEnterpriseSecurityType(securityType) && radius.MACAuthenticationConfiguration.IsNull() {
+		diags.AddAttributeError(at.AtName("mac_authentication_configuration"), "Missing MAC authentication configuration", "security_configuration.radius_configuration.mac_authentication_configuration is required for non-Enterprise security")
 	}
 	if isKnownValue(radius.NASID) {
 		var nasID wifiNASIDConfigurationModel
-		if diags := radius.NASID.As(ctx, &nasID, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode security_configuration.radius_configuration.nas_id")
-		}
-		if err := validateWifiNASID(nasID); err != nil {
-			return err
-		}
-	}
-	if isKnownValue(radius.MACAuthenticationConfiguration) {
-		var macAuth wifiRadiusMACAuthenticationConfigurationModel
-		if diags := radius.MACAuthenticationConfiguration.As(ctx, &macAuth, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode MAC authentication configuration")
-		}
-		if !macAuth.MACAddressFormat.IsUnknown() {
-			switch macAuth.MACAddressFormat.ValueString() {
-			case "UPPERCASE_NOT_SEPARATED", "UPPERCASE_DASH_SEPARATED", "UPPERCASE_COLON_SEPARATED", "LOWERCASE_NOT_SEPARATED", "LOWERCASE_COLON_SEPARATED", "LOWERCASE_DASH_SEPARATED":
-			default:
-				return fmt.Errorf("unsupported MAC authentication address format")
-			}
+		if objDiags := radius.NASID.As(ctx, &nasID, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+			diags.AddAttributeError(at.AtName("nas_id"), "Invalid NAS-ID configuration", "unable to decode security_configuration.radius_configuration.nas_id")
+		} else {
+			validateWifiNASID(nasID, at.AtName("nas_id"), diags)
 		}
 	}
-	return nil
 }
 
-func validateWifiNASID(nasID wifiNASIDConfigurationModel) error {
+func validateWifiNASID(nasID wifiNASIDConfigurationModel, at path.Path, diags *diag.Diagnostics) {
 	if nasID.Type.IsUnknown() || nasID.Source.IsUnknown() || nasID.Value.IsUnknown() {
-		return nil
+		return
 	}
 	switch nasID.Type.ValueString() {
 	case "DERIVED":
 		if nasID.Source.IsNull() || !nasID.Value.IsNull() {
-			return fmt.Errorf("derived NAS-ID requires source and forbids value")
-		}
-		switch nasID.Source.ValueString() {
-		case "DEVICE_MAC_ADDRESS", "DEVICE_NAME", "SITE_NAME", "BSSID":
-		default:
-			return fmt.Errorf("NAS-ID source must be DEVICE_MAC_ADDRESS, DEVICE_NAME, SITE_NAME, or BSSID")
+			diags.AddAttributeError(at, "Invalid NAS-ID configuration", "derived NAS-ID requires source and forbids value")
 		}
 	case "USER_DEFINED":
 		if nasID.Value.IsNull() || !nasID.Source.IsNull() {
-			return fmt.Errorf("user-defined NAS-ID requires value and forbids source")
+			diags.AddAttributeError(at, "Invalid NAS-ID configuration", "user-defined NAS-ID requires value and forbids source")
 		}
-	default:
-		return fmt.Errorf("NAS-ID type must be DERIVED or USER_DEFINED")
 	}
-	return nil
 }
 
-func validateWifiPresharedKeys(ctx context.Context, value types.List) error {
+func validateWifiPresharedKeys(ctx context.Context, value types.List, at path.Path, diags *diag.Diagnostics) {
 	if !isKnownValue(value) {
-		return nil
+		return
 	}
 	elements := value.Elements()
 	if len(elements) == 0 {
-		return fmt.Errorf("security_configuration.preshared_keys must contain at least one key")
+		diags.AddAttributeError(at, "Missing preshared keys", "security_configuration.preshared_keys must contain at least one key")
+		return
 	}
 	for i, element := range elements {
 		object, ok := element.(types.Object)
 		if !ok || !isKnownValue(object) {
 			continue
 		}
+		keyPath := at.AtListIndex(i)
 		var key wifiPresharedKeyModel
-		if diags := object.As(ctx, &key, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode preshared key %d", i)
-		}
-		if !isKnownValue(key.Network) {
+		if objDiags := object.As(ctx, &key, basetypes.ObjectAsOptions{}); objDiags.HasError() {
+			diags.AddAttributeError(keyPath, "Invalid preshared key", fmt.Sprintf("unable to decode preshared key %d", i))
 			continue
 		}
-		var network wifiNetworkModel
-		if diags := key.Network.As(ctx, &network, basetypes.ObjectAsOptions{}); diags.HasError() {
-			return fmt.Errorf("unable to decode preshared key %d network", i)
-		}
-		if network.Type.IsUnknown() {
-			continue
-		}
-		switch network.Type.ValueString() {
-		case "NATIVE":
-			if isKnownValue(network.NetworkID) {
-				return fmt.Errorf("preshared key %d network_id must not be set for NATIVE", i)
-			}
-		case "SPECIFIC":
-			if network.NetworkID.IsNull() {
-				return fmt.Errorf("preshared key %d network_id is required for SPECIFIC", i)
-			}
-		default:
-			return fmt.Errorf("preshared key %d network type must be NATIVE or SPECIFIC", i)
-		}
+		validateWifiNetworkObject(ctx, key.Network, keyPath.AtName("network"), diags)
 	}
-	return nil
 }
 
 func (r *wifiBroadcastResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, broadcast *client.WifiBroadcast) {

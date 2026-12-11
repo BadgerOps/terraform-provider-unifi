@@ -259,6 +259,90 @@ func (v stringOneOf) ValidateString(ctx context.Context, req validator.StringReq
 	resp.Diagnostics.AddAttributeError(req.Path, "Invalid string value", fmt.Sprintf("%s; got %q.", v.Description(ctx), req.ConfigValue.ValueString()))
 }
 
+// stringNotEmpty validates that a known string value is not empty or whitespace-only.
+type stringNotEmpty struct{}
+
+func (stringNotEmpty) Description(context.Context) string {
+	return "Must not be empty"
+}
+func (v stringNotEmpty) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+func (v stringNotEmpty) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if !isKnownValue(req.ConfigValue) {
+		return
+	}
+	if strings.TrimSpace(req.ConfigValue.ValueString()) == "" {
+		resp.Diagnostics.AddAttributeError(req.Path, "Empty string value", "Value must not be empty.")
+	}
+}
+
+// int64Between validates that a known integer value falls within [min, max].
+type int64Between struct {
+	min int64
+	max int64
+}
+
+func (v int64Between) Description(context.Context) string {
+	return fmt.Sprintf("Must be between %d and %d", v.min, v.max)
+}
+func (v int64Between) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+func (v int64Between) ValidateInt64(ctx context.Context, req validator.Int64Request, resp *validator.Int64Response) {
+	if !isKnownValue(req.ConfigValue) {
+		return
+	}
+	value := req.ConfigValue.ValueInt64()
+	if value < v.min || value > v.max {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid integer value", fmt.Sprintf("%s; got %d.", v.Description(ctx), value))
+	}
+}
+
+// stringSetOneOf validates that every known string element in a set is in the allowed list.
+type stringSetOneOf []string
+
+func (v stringSetOneOf) Description(context.Context) string {
+	return "Each element must be one of: " + strings.Join(v, ", ")
+}
+func (v stringSetOneOf) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+func (v stringSetOneOf) ValidateSet(ctx context.Context, req validator.SetRequest, resp *validator.SetResponse) {
+	if !isKnownValue(req.ConfigValue) {
+		return
+	}
+	for _, element := range req.ConfigValue.Elements() {
+		strVal, ok := element.(types.String)
+		if !ok || !isKnownValue(strVal) {
+			continue
+		}
+		if !stringSliceContains(v, strVal.ValueString()) {
+			resp.Diagnostics.AddAttributeError(req.Path, "Invalid set element", fmt.Sprintf("%s; got %q.", v.Description(ctx), strVal.ValueString()))
+		}
+	}
+}
+
+func stringSliceContains(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
+// knownStringSetValues returns the known string elements of a set without
+// failing when individual elements are unknown at plan time.
+func knownStringSetValues(value types.Set) []string {
+	if !isKnownValue(value) {
+		return nil
+	}
+	elements := value.Elements()
+	values := make([]string, 0, len(elements))
+	for _, element := range elements {
+		strVal, ok := element.(types.String)
+		if ok && isKnownValue(strVal) {
+			values = append(values, strVal.ValueString())
+		}
+	}
+	return values
+}
+
 // isIPAddress reports whether value is a single IPv4 or IPv6 address. An
 // IPv4-mapped IPv6 address is refused, as the controller refuses it.
 func isIPAddress(value string) bool {

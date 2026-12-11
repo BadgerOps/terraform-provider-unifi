@@ -206,8 +206,10 @@ func TestValidateWifiBroadcastModelUnknownValues(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			if err := validateWifiBroadcastModel(context.Background(), testCase.plan(t)); err != nil {
-				t.Fatalf("validateWifiBroadcastModel() error = %v, want nil while a value is unknown", err)
+			var diags diag.Diagnostics
+			validateWifiBroadcastModel(context.Background(), testCase.plan(t), &diags)
+			if diags.HasError() {
+				t.Fatalf("validateWifiBroadcastModel() diagnostics = %v, want no errors while a value is unknown", diags)
 			}
 		})
 	}
@@ -242,14 +244,6 @@ func TestValidateWifiBroadcastModelKnownInvalidStillRejected(t *testing.T) {
 			expected: "broadcasting_device_filter.device_tag_ids must contain at least one device tag id when type is DEVICE_TAGS",
 		},
 		{
-			name: "network type invalid",
-			plan: func(t *testing.T) wifiBroadcastResourceModel {
-				network := objectWith(t, wifiNetworkAttrTypes(), map[string]attr.Value{"type": types.StringValue("BOGUS")})
-				return wifiStandardPlan(network, wifiSecurityWithField(t, "", nil))
-			},
-			expected: "network.type must be NATIVE or SPECIFIC",
-		},
-		{
 			name: "native network with known network_id",
 			plan: func(t *testing.T) wifiBroadcastResourceModel {
 				network := objectWith(t, wifiNetworkAttrTypes(), map[string]attr.Value{
@@ -260,26 +254,6 @@ func TestValidateWifiBroadcastModelKnownInvalidStillRejected(t *testing.T) {
 			},
 			expected: "network.network_id must not be set when network.type is NATIVE",
 		},
-		{
-			name: "radius nas_id source bogus",
-			plan: func(t *testing.T) wifiBroadcastResourceModel {
-				nasID := objectWith(t, wifiNASIDConfigurationAttrTypes(), map[string]attr.Value{
-					"type":   types.StringValue("DERIVED"),
-					"source": types.StringValue("BOGUS"),
-				})
-				radius := objectWith(t, wifiRadiusConfigurationAttrTypes(), map[string]attr.Value{
-					"profile_id": types.StringValue("00000000-0000-0000-0000-000000000101"),
-					"nas_id":     nasID,
-				})
-				security := objectWith(t, wifiSecurityConfigurationAttrTypes(), map[string]attr.Value{
-					"type":                 types.StringValue("WPA2_ENTERPRISE"),
-					"radius_configuration": radius,
-					"coa_enabled":          types.BoolValue(false),
-				})
-				return wifiStandardPlan(wifiNativeNetwork(t), security)
-			},
-			expected: "NAS-ID source must be DEVICE_MAC_ADDRESS, DEVICE_NAME, SITE_NAME, or BSSID",
-		},
 	}
 
 	for _, testCase := range testCases {
@@ -287,9 +261,10 @@ func TestValidateWifiBroadcastModelKnownInvalidStillRejected(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := validateWifiBroadcastModel(context.Background(), testCase.plan(t))
-			if err == nil || err.Error() != testCase.expected {
-				t.Fatalf("validateWifiBroadcastModel() error = %v, want %q", err, testCase.expected)
+			var diags diag.Diagnostics
+			validateWifiBroadcastModel(context.Background(), testCase.plan(t), &diags)
+			if !diags.HasError() || diags[0].Detail() != testCase.expected {
+				t.Fatalf("validateWifiBroadcastModel() diagnostics = %v, want %q", diags, testCase.expected)
 			}
 		})
 	}
@@ -363,8 +338,10 @@ func TestWifiBroadcastDeprecations(t *testing.T) {
 			t.Parallel()
 
 			plan := testCase.plan(t)
-			if err := validateWifiBroadcastModel(context.Background(), plan); err != nil {
-				t.Fatalf("validateWifiBroadcastModel() error = %v, want nil for a deprecated combination", err)
+			var diags diag.Diagnostics
+			validateWifiBroadcastModel(context.Background(), plan, &diags)
+			if diags.HasError() {
+				t.Fatalf("validateWifiBroadcastModel() diagnostics = %v, want no errors for a deprecated combination", diags)
 			}
 			deprecations := wifiBroadcastDeprecations(context.Background(), plan)
 			if len(deprecations) != 1 || deprecations[0].Field != testCase.field {
@@ -403,9 +380,10 @@ func TestValidateWifiBroadcastModelEnterpriseRejectsPersonalFields(t *testing.T)
 		"passphrase":           types.StringValue("acceptance-passphrase"),
 	})
 
-	err := validateWifiBroadcastModel(context.Background(), wifiStandardPlan(wifiNativeNetwork(t), security))
-	if err == nil || err.Error() != "security_configuration.passphrase is not valid for WPA2_ENTERPRISE" {
-		t.Fatalf("validateWifiBroadcastModel() error = %v, want passphrase rejected for WPA2_ENTERPRISE", err)
+	var diags diag.Diagnostics
+	validateWifiBroadcastModel(context.Background(), wifiStandardPlan(wifiNativeNetwork(t), security), &diags)
+	if !diags.HasError() || diags[0].Detail() != "security_configuration.passphrase is not valid for WPA2_ENTERPRISE" {
+		t.Fatalf("validateWifiBroadcastModel() diagnostics = %v, want passphrase rejected for WPA2_ENTERPRISE", diags)
 	}
 }
 
@@ -592,18 +570,19 @@ func TestValidateWifiBroadcastModelMixedSecurityPMFMode(t *testing.T) {
 			t.Parallel()
 
 			plan := testCase.plan(t)
-			err := validateWifiBroadcastModel(context.Background(), plan)
+			var diags diag.Diagnostics
+			validateWifiBroadcastModel(context.Background(), plan, &diags)
 			if testCase.expected == "" {
-				if err != nil {
-					t.Fatalf("validateWifiBroadcastModel() error = %v, want nil", err)
+				if diags.HasError() {
+					t.Fatalf("validateWifiBroadcastModel() diagnostics = %v, want no errors", diags)
 				}
 				if deprecations := wifiBroadcastDeprecations(context.Background(), plan); len(deprecations) != 0 {
 					t.Fatalf("wifiBroadcastDeprecations() = %+v, want none", deprecations)
 				}
 				return
 			}
-			if err == nil || err.Error() != testCase.expected {
-				t.Fatalf("validateWifiBroadcastModel() error = %v, want %q", err, testCase.expected)
+			if !diags.HasError() || diags[0].Detail() != testCase.expected {
+				t.Fatalf("validateWifiBroadcastModel() diagnostics = %v, want %q", diags, testCase.expected)
 			}
 		})
 	}

@@ -5,10 +5,12 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -16,10 +18,21 @@ import (
 )
 
 var (
-	_ resource.Resource                = (*dnsPolicyResource)(nil)
-	_ resource.ResourceWithConfigure   = (*dnsPolicyResource)(nil)
-	_ resource.ResourceWithImportState = (*dnsPolicyResource)(nil)
+	_ resource.Resource                   = (*dnsPolicyResource)(nil)
+	_ resource.ResourceWithConfigure      = (*dnsPolicyResource)(nil)
+	_ resource.ResourceWithImportState    = (*dnsPolicyResource)(nil)
+	_ resource.ResourceWithValidateConfig = (*dnsPolicyResource)(nil)
 )
+
+var dnsPolicyTypes = stringOneOf{
+	"A_RECORD",
+	"AAAA_RECORD",
+	"CNAME_RECORD",
+	"MX_RECORD",
+	"TXT_RECORD",
+	"SRV_RECORD",
+	"FORWARD_DOMAIN",
+}
 
 type dnsPolicyResource struct {
 	providerData *providerData
@@ -64,17 +77,20 @@ func (r *dnsPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Validators:          []validator.String{stringNotEmpty{}},
 				MarkdownDescription: "Site UUID that owns the DNS policy. Changing the site replaces the DNS policy.",
 			},
 			"type": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{dnsPolicyTypes},
 				MarkdownDescription: "DNS policy type. Supported values: `A_RECORD`, `AAAA_RECORD`, `CNAME_RECORD`, `MX_RECORD`, `TXT_RECORD`, `SRV_RECORD`, `FORWARD_DOMAIN`.",
 			},
 			"enabled": schema.BoolAttribute{
 				Required: true,
 			},
 			"domain": schema.StringAttribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"ipv4_address": schema.StringAttribute{
 				Optional: true,
@@ -123,6 +139,16 @@ func (r *dnsPolicyResource) Configure(_ context.Context, request resource.Config
 	r.providerData = configureResource(request, response)
 }
 
+func (r *dnsPolicyResource) ValidateConfig(ctx context.Context, request resource.ValidateConfigRequest, response *resource.ValidateConfigResponse) {
+	var config dnsPolicyResourceModel
+	response.Diagnostics.Append(request.Config.Get(ctx, &config)...)
+	if response.Diagnostics.HasError() {
+		return
+	}
+
+	validateDNSPolicyModel(config, &response.Diagnostics)
+}
+
 func (r *dnsPolicyResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan dnsPolicyResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
@@ -130,10 +156,12 @@ func (r *dnsPolicyResource) Create(ctx context.Context, request resource.CreateR
 		return
 	}
 
-	apiPolicy := expandDNSPolicy(plan, &response.Diagnostics)
+	validateDNSPolicyModel(plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
+
+	apiPolicy := expandDNSPolicy(plan)
 
 	created, err := r.providerData.client.CreateDNSPolicy(ctx, plan.SiteID.ValueString(), apiPolicy)
 	if err != nil {
@@ -173,10 +201,12 @@ func (r *dnsPolicyResource) Update(ctx context.Context, request resource.UpdateR
 		return
 	}
 
-	apiPolicy := expandDNSPolicy(plan, &response.Diagnostics)
+	validateDNSPolicyModel(plan, &response.Diagnostics)
 	if response.Diagnostics.HasError() {
 		return
 	}
+
+	apiPolicy := expandDNSPolicy(plan)
 
 	updated, err := r.providerData.client.UpdateDNSPolicy(ctx, plan.SiteID.ValueString(), state.ID.ValueString(), apiPolicy)
 	if err != nil {
@@ -204,11 +234,7 @@ func (r *dnsPolicyResource) ImportState(ctx context.Context, request resource.Im
 	importCompositeID(ctx, request, response)
 }
 
-func expandDNSPolicy(model dnsPolicyResourceModel, diags *diag.Diagnostics) client.DNSPolicy {
-	if err := validateDNSPolicyModel(model); err != nil {
-		diags.AddError("Invalid DNS policy configuration", err.Error())
-	}
-
+func expandDNSPolicy(model dnsPolicyResourceModel) client.DNSPolicy {
 	return client.DNSPolicy{
 		Type:             model.Type.ValueString(),
 		Enabled:          model.Enabled.ValueBool(),
@@ -229,64 +255,98 @@ func expandDNSPolicy(model dnsPolicyResourceModel, diags *diag.Diagnostics) clie
 	}
 }
 
-func validateDNSPolicyModel(model dnsPolicyResourceModel) error {
-	typeValue := model.Type.ValueString()
-	if typeValue == "" {
-		return fmt.Errorf("type must not be empty")
-	}
+var dnsPolicyRequiredFields = map[string][]string{
+	"A_RECORD":       {"ipv4_address", "ttl_seconds"},
+	"AAAA_RECORD":    {"ipv6_address", "ttl_seconds"},
+	"CNAME_RECORD":   {"target_domain", "ttl_seconds"},
+	"MX_RECORD":      {"mail_server_domain", "priority"},
+	"TXT_RECORD":     {"text"},
+	"SRV_RECORD":     {"server_domain", "service", "protocol", "port", "priority", "weight"},
+	"FORWARD_DOMAIN": {"ip_address"},
+}
 
-	switch typeValue {
-	case "A_RECORD":
-		return validateDNSRecordFields(model, []string{"ipv4_address", "ttl_seconds"})
-	case "AAAA_RECORD":
-		return validateDNSRecordFields(model, []string{"ipv6_address", "ttl_seconds"})
-	case "CNAME_RECORD":
-		return validateDNSRecordFields(model, []string{"target_domain", "ttl_seconds"})
-	case "MX_RECORD":
-		return validateDNSRecordFields(model, []string{"mail_server_domain", "priority"})
-	case "TXT_RECORD":
-		return validateDNSRecordFields(model, []string{"text"})
-	case "SRV_RECORD":
-		return validateDNSRecordFields(model, []string{"server_domain", "service", "protocol", "port", "priority", "weight"})
-	case "FORWARD_DOMAIN":
-		return validateDNSRecordFields(model, []string{"ip_address"})
-	default:
-		return fmt.Errorf("type must be one of A_RECORD, AAAA_RECORD, CNAME_RECORD, MX_RECORD, TXT_RECORD, SRV_RECORD, or FORWARD_DOMAIN")
+type dnsFieldStatus struct {
+	name          string
+	isNull        bool
+	isUnknown     bool
+	isEmptyString bool
+}
+
+func dnsStringField(name string, value types.String) dnsFieldStatus {
+	return dnsFieldStatus{
+		name:          name,
+		isNull:        value.IsNull(),
+		isUnknown:     value.IsUnknown(),
+		isEmptyString: isKnownValue(value) && value.ValueString() == "",
 	}
 }
 
-func validateDNSRecordFields(model dnsPolicyResourceModel, required []string) error {
-	fields := map[string]bool{
-		"ipv4_address":       !model.IPv4Address.IsNull() && model.IPv4Address.ValueString() != "",
-		"ipv6_address":       !model.IPv6Address.IsNull() && model.IPv6Address.ValueString() != "",
-		"target_domain":      !model.TargetDomain.IsNull() && model.TargetDomain.ValueString() != "",
-		"mail_server_domain": !model.MailServerDomain.IsNull() && model.MailServerDomain.ValueString() != "",
-		"priority":           !model.Priority.IsNull(),
-		"text":               !model.Text.IsNull() && model.Text.ValueString() != "",
-		"server_domain":      !model.ServerDomain.IsNull() && model.ServerDomain.ValueString() != "",
-		"service":            !model.Service.IsNull() && model.Service.ValueString() != "",
-		"protocol":           !model.Protocol.IsNull() && model.Protocol.ValueString() != "",
-		"port":               !model.Port.IsNull(),
-		"weight":             !model.Weight.IsNull(),
-		"ip_address":         !model.IPAddress.IsNull() && model.IPAddress.ValueString() != "",
-		"ttl_seconds":        !model.TTLSeconds.IsNull(),
+func dnsInt64Field(name string, value types.Int64) dnsFieldStatus {
+	return dnsFieldStatus{
+		name:      name,
+		isNull:    value.IsNull(),
+		isUnknown: value.IsUnknown(),
+	}
+}
+
+func validateDNSPolicyModel(model dnsPolicyResourceModel, diags *diag.Diagnostics) {
+	if !isKnownValue(model.Type) {
+		return
 	}
 
-	allowed := map[string]bool{}
+	typeValue := model.Type.ValueString()
+	required, ok := dnsPolicyRequiredFields[typeValue]
+	if !ok {
+		return
+	}
+
+	validateDNSRecordFields(model, typeValue, required, diags)
+}
+
+func validateDNSRecordFields(model dnsPolicyResourceModel, typeValue string, required []string, diags *diag.Diagnostics) {
+	fields := []dnsFieldStatus{
+		dnsStringField("ipv4_address", model.IPv4Address),
+		dnsStringField("ipv6_address", model.IPv6Address),
+		dnsStringField("target_domain", model.TargetDomain),
+		dnsStringField("mail_server_domain", model.MailServerDomain),
+		dnsInt64Field("priority", model.Priority),
+		dnsStringField("text", model.Text),
+		dnsStringField("server_domain", model.ServerDomain),
+		dnsStringField("service", model.Service),
+		dnsStringField("protocol", model.Protocol),
+		dnsInt64Field("port", model.Port),
+		dnsInt64Field("weight", model.Weight),
+		dnsStringField("ip_address", model.IPAddress),
+		dnsInt64Field("ttl_seconds", model.TTLSeconds),
+	}
+
+	allowed := make(map[string]bool, len(required))
 	for _, field := range required {
 		allowed[field] = true
-		if !fields[field] {
-			return fmt.Errorf("%s is required when type is %s", field, model.Type.ValueString())
-		}
 	}
 
-	for field, present := range fields {
-		if present && !allowed[field] {
-			return fmt.Errorf("%s is not valid when type is %s", field, model.Type.ValueString())
+	for _, field := range fields {
+		if field.isUnknown {
+			continue
+		}
+		if allowed[field.name] {
+			if field.isNull || field.isEmptyString {
+				diags.AddAttributeError(
+					path.Root(field.name),
+					"Missing required attribute",
+					fmt.Sprintf("%s is required when type is %s", field.name, typeValue),
+				)
+			}
+			continue
+		}
+		if !field.isNull && !field.isEmptyString {
+			diags.AddAttributeError(
+				path.Root(field.name),
+				"Invalid attribute for DNS policy type",
+				fmt.Sprintf("%s is not valid when type is %s", field.name, typeValue),
+			)
 		}
 	}
-
-	return nil
 }
 
 func (r *dnsPolicyResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, dnsPolicy *client.DNSPolicy) {
