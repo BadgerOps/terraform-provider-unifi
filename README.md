@@ -35,26 +35,28 @@ This repository is the source for the `badgerops/unifi` Terraform provider. It i
 ## Current scope
 
 - Provider: `badgerops/unifi`
-- Data source: `unifi_site`
-- Data source: `unifi_device`
-- Data source: `unifi_network`
-- Data source: `unifi_wifi_broadcast`
-- Data source: `unifi_firewall_zone`
-- Data source: `unifi_firewall_policy`
-- Data source: `unifi_traffic_matching_list`
-- Data source: `unifi_dns_policy`
-- Data source: `unifi_acl_rule`
-- Data source: `unifi_vpn_server`
-- Data source: `unifi_site_to_site_vpn_tunnel`
-- Data source: `unifi_dpi_application`
-- Data source: `unifi_dpi_application_category`
-- Data source: `unifi_country`
-- Data source: `unifi_radius_profile`
-- Data source: `unifi_device_tag`
-- Data source: `unifi_wan`
-- Data source: `unifi_switch_stack`
-- Data source: `unifi_mc_lag_domain`
-- Data source: `unifi_lag`
+- Data sources:
+  - `unifi_site`
+  - `unifi_port_forward`
+  - `unifi_device`
+  - `unifi_network`
+  - `unifi_wifi_broadcast`
+  - `unifi_firewall_zone`
+  - `unifi_firewall_policy`
+  - `unifi_traffic_matching_list`
+  - `unifi_dns_policy`
+  - `unifi_acl_rule`
+  - `unifi_vpn_server`
+  - `unifi_site_to_site_vpn_tunnel`
+  - `unifi_dpi_application`
+  - `unifi_dpi_application_category`
+  - `unifi_country`
+  - `unifi_radius_profile`
+  - `unifi_device_tag`
+  - `unifi_wan`
+  - `unifi_switch_stack`
+  - `unifi_mc_lag_domain`
+  - `unifi_lag`
 - Resources:
   - `unifi_network`
   - `unifi_wifi_broadcast`
@@ -62,22 +64,28 @@ This repository is the source for the `badgerops/unifi` Terraform provider. It i
   - `unifi_firewall_policy`
   - `unifi_firewall_policy_ordering`
   - `unifi_dhcp_reservation`
-  - `unifi_device_management_network`
-  - `unifi_device_port_override`
   - `unifi_port_forward`
   - `unifi_setting_ips_suppression`
   - `unifi_setting_remote_syslog`
   - `unifi_setting_ntp`
+  - `unifi_wan_sla`
   - `unifi_setting_snmp`
   - `unifi_setting_device_management`
+  - `unifi_device_port_override`
+  - `unifi_device_management_network`
   - `unifi_traffic_matching_list`
   - `unifi_dns_policy`
   - `unifi_acl_rule`
   - `unifi_acl_rule_ordering`
 
-The implementation focuses on the common documented fields for those resources and keeps translation logic explicit rather than exposing raw JSON passthrough. Firewall policy ordering and ACL rule ordering are managed through dedicated resources because the controller exposes separate ordering endpoints and treats the per-object `index` as read-only state. `unifi_radius_profile`, `unifi_device_tag`, `unifi_wan`, `unifi_switch_stack`, `unifi_mc_lag_domain`, and `unifi_lag` are data sources because the current shipped integration API only exposes read-only endpoints for them.
+The implementation focuses on the common documented fields for those resources and keeps DTO mapping explicit rather than exposing raw JSON passthrough. Firewall policy ordering and ACL rule ordering are managed through dedicated resources because the controller exposes separate ordering endpoints and treats the per-object `index` as read-only state. `unifi_radius_profile`, `unifi_device_tag`, `unifi_wan`, `unifi_switch_stack`, `unifi_mc_lag_domain`, and `unifi_lag` are data sources because the current shipped integration API only exposes read-only endpoints for them.
 
-`unifi_dhcp_reservation`, `unifi_port_forward`, `unifi_setting_ips_suppression`, `unifi_setting_remote_syslog`, `unifi_setting_ntp`, `unifi_setting_snmp`, and `unifi_setting_device_management` are exceptions to the integration-only model. UniFi Network `10.6.109` does not expose DHCP reservation writes, port forwarding, IPS alert suppressions, or these site settings in the committed integration OpenAPI snapshot, so these resources use the legacy local Network API. For DHCP reservations on adopted UniFi devices, the provider bootstraps the missing configured-client record before applying the reservation. Port forwarding also has a data source for lookup by legacy rule ID or unique name. See the [port forwarding example](examples/resources/unifi_port_forward/resource.tf).
+Most resources and data sources use the official **Integration OpenAPI** (`/integration`). Where UniFi Network `10.6.109` does not expose a capability in the committed integration OpenAPI snapshot, the provider uses two additional controller API layers:
+
+- **Legacy local Network API (v1)**: `unifi_dhcp_reservation`, `unifi_port_forward` (resource and data source), `unifi_setting_ips_suppression`, `unifi_setting_remote_syslog`, `unifi_setting_ntp`, `unifi_setting_snmp`, `unifi_setting_device_management`, `unifi_device_management_network`, and `unifi_device_port_override`. For DHCP reservations on adopted UniFi devices, the provider bootstraps the missing configured-client record before applying the reservation. See the [port forwarding example](examples/resources/unifi_port_forward/resource.tf).
+- **Network v2 API**: `unifi_wan_sla` (`/v2/api/site/<site>/wan-slas`), derived from the legacy API base URL.
+
+For package boundaries, API layer selection, and URL normalization details, see [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ## Firewall Prerequisite
 
@@ -112,7 +120,7 @@ Current codegen status:
   - [`internal/openapi/oapi-codegen.yaml`](./internal/openapi/oapi-codegen.yaml)
   - [`internal/openapi/overlay.yaml`](./internal/openapi/overlay.yaml)
 
-Because upstream `oapi-codegen` still does not claim full OpenAPI `3.1` support, the repo keeps the upstream snapshot untouched and applies an OpenAPI Overlay at generation time to downgrade the declared document version to `3.0.3`. The provider code continues to isolate generated DTOs behind explicit translation code in [`internal/translate`](./internal/translate).
+Because upstream `oapi-codegen` still does not claim full OpenAPI `3.1` support, the repo keeps the upstream snapshot untouched and applies an OpenAPI Overlay at generation time to downgrade the declared document version to `3.0.3`. [`internal/client`](./internal/client) consumes [`internal/openapi/generated`](./internal/openapi/generated) directly and maps between generated DTOs and handwritten client types via `transcode` in [`internal/client/openapi_helpers.go`](./internal/client/openapi_helpers.go); `internal/provider` depends only on `internal/client`.
 
 To keep the provider aligned with upstream controller releases, the repository also includes a weekly upstream snapshot check. That workflow watches the official UniFi APT feed for new stable package versions and opens or updates a GitHub issue when the committed snapshot likely needs to be refreshed. If Ubiquiti ships the integration OpenAPI document directly in the package, the same check also compares the packaged snapshot contents against the committed manifest.
 
