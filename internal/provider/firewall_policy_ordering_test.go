@@ -208,7 +208,7 @@ resource "unifi_firewall_policy_ordering" "test" {
 `,
 			},
 			{
-				// In-place update keeps id known during plan (UseStateForUnknown).
+				// In-place update keeps id known during plan (firewallPolicyOrderingIDFromScope).
 				Config: baseConfig + `
 resource "unifi_firewall_policy_ordering" "test" {
   site_id                          = data.unifi_site.main.id

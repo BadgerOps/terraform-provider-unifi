@@ -41,9 +41,9 @@ var resourceIdentityAttributes = map[string][]string{
 	"unifi_acl_rule_ordering":         {"site_id"},
 }
 
-// Every resource must preserve its known id across in-place updates
-// (UseStateForUnknown) and require replacement whenever any identity attribute
-// (site_id or composite key) changes.
+// Every resource must keep its id known across in-place updates
+// (UseStateForUnknown or a scope-derived plan modifier) and require replacement
+// whenever any identity attribute (site_id or composite key) changes.
 func TestResourceSiteIDRequiresReplace(t *testing.T) {
 	ctx := context.Background()
 	p := &unifiProvider{}
