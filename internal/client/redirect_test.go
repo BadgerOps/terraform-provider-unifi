@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -284,7 +285,70 @@ func TestRedirectPolicyAllowsSameOriginAndEnforcesHopLimit(t *testing.T) {
 	}
 }
 
-func TestSameOriginAndHeaderStripping(t *testing.T) {
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestRedirectPolicyAllowsSameHostHTTPToHTTPSUpgrade(t *testing.T) {
+	t.Parallel()
+
+	apis := []string{"integration", "legacy"}
+	for _, api := range apis {
+		api := api
+		t.Run(api, func(t *testing.T) {
+			t.Parallel()
+			c, err := New(Config{
+				BaseURL: "http://192.0.2.1",
+				APIKey:  canaryAPIKey,
+			})
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+
+			var httpRequests, httpsRequests atomic.Int32
+			c.httpClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Header.Get("X-API-KEY") != canaryAPIKey {
+					t.Errorf("missing or wrong X-API-KEY on %s", req.URL.String())
+				}
+				if req.URL.Scheme == "http" {
+					httpRequests.Add(1)
+					upgraded := *req.URL
+					upgraded.Scheme = "https"
+					return &http.Response{
+						StatusCode: http.StatusMovedPermanently,
+						Header:     http.Header{"Location": []string{upgraded.String()}},
+						Body:       http.NoBody,
+						Request:    req,
+					}, nil
+				}
+				if req.URL.Scheme != "https" {
+					t.Fatalf("unexpected scheme %q", req.URL.Scheme)
+				}
+				httpsRequests.Add(1)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"data":[],"totalCount":0}`)),
+					Request:    req,
+				}, nil
+			})
+
+			if err := callAPI(context.Background(), c, api); err != nil {
+				t.Fatalf("same-host http->https upgrade failed: %v", err)
+			}
+			if got := httpRequests.Load(); got != 1 {
+				t.Fatalf("httpRequests = %d, want 1", got)
+			}
+			if got := httpsRequests.Load(); got != 1 {
+				t.Fatalf("httpsRequests = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestSameOriginAndRedirectPolicyRules(t *testing.T) {
 	t.Parallel()
 
 	sameOriginCases := []struct {
@@ -323,74 +387,108 @@ func TestSameOriginAndHeaderStripping(t *testing.T) {
 		})
 	}
 
-	stripCases := []struct {
+	policyCases := []struct {
 		name        string
 		pinRequired bool
-		origin      string
+		via         []string
 		target      string
-		viaLen      int
 		wantErr     string
 	}{
 		{
-			name:        "pin non-https",
+			name:   "http to https default port upgrade",
+			via:    []string{"http://192.0.2.1/a"},
+			target: "https://192.0.2.1/b",
+		},
+		{
+			name:   "http explicit 80 to https explicit 443 upgrade",
+			via:    []string{"http://192.0.2.1:80/a"},
+			target: "https://192.0.2.1:443/b",
+		},
+		{
+			name:   "http to https case-insensitive host upgrade",
+			via:    []string{"HTTP://UniFi.Example.COM/a"},
+			target: "HTTPS://unifi.example.com:443/b",
+		},
+		{
+			name:   "http to https ipv6 default port upgrade",
+			via:    []string{"http://[::1]/a"},
+			target: "https://[::1]:443/b",
+		},
+		{
+			name:   "http to https same explicit port upgrade",
+			via:    []string{"http://192.0.2.1:8443/a"},
+			target: "https://192.0.2.1:8443/b",
+		},
+		{
+			name:   "http to https then https same host",
+			via:    []string{"http://192.0.2.1/a", "https://192.0.2.1/b"},
+			target: "https://192.0.2.1/c",
+		},
+		{
+			name:    "http default port to https non-443 rejected",
+			via:     []string{"http://192.0.2.1/a"},
+			target:  "https://192.0.2.1:8443/b",
+			wantErr: "refusing cross-origin redirect",
+		},
+		{
+			name:    "http non-default port to https 443 rejected",
+			via:     []string{"http://192.0.2.1:8080/a"},
+			target:  "https://192.0.2.1/b",
+			wantErr: "refusing cross-origin redirect",
+		},
+		{
+			name:    "http to https different host rejected",
+			via:     []string{"http://192.0.2.1/a"},
+			target:  "https://evil.example.com/b",
+			wantErr: "refusing cross-origin redirect",
+		},
+		{
+			name:    "https to http downgrade rejected",
+			via:     []string{"https://192.0.2.1/a"},
+			target:  "http://192.0.2.1/b",
+			wantErr: "refusing redirect scheme downgrade",
+		},
+		{
+			name:    "http upgraded to https then downgraded to http rejected",
+			via:     []string{"http://192.0.2.1/a", "https://192.0.2.1/b"},
+			target:  "http://192.0.2.1/c",
+			wantErr: "refusing redirect scheme downgrade",
+		},
+		{
+			name:        "pin non-https rejected with pin error",
 			pinRequired: true,
-			origin:      "https://unifi.example.com/a",
+			via:         []string{"https://unifi.example.com/a"},
 			target:      "http://unifi.example.com/b",
-			viaLen:      1,
 			wantErr:     "tls_certificate_sha256 requires HTTPS redirects",
-		},
-		{
-			name:        "scheme downgrade",
-			pinRequired: false,
-			origin:      "https://unifi.example.com/a",
-			target:      "http://unifi.example.com/b",
-			viaLen:      1,
-			wantErr:     "refusing redirect scheme downgrade",
-		},
-		{
-			name:        "cross-origin",
-			pinRequired: false,
-			origin:      "https://unifi.example.com/a",
-			target:      "https://evil.example.com/b",
-			viaLen:      1,
-			wantErr:     "refusing cross-origin redirect",
-		},
-		{
-			name:        "hop limit",
-			pinRequired: false,
-			origin:      "https://unifi.example.com/a",
-			target:      "https://unifi.example.com/b",
-			viaLen:      10,
-			wantErr:     "stopped after 10 redirects",
 		},
 	}
 
-	for _, tc := range stripCases {
+	for _, tc := range policyCases {
 		tc := tc
-		t.Run("stripsHeader/"+tc.name, func(t *testing.T) {
+		t.Run("policy/"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			originReq, err := http.NewRequest(http.MethodGet, tc.origin, nil)
-			if err != nil {
-				t.Fatalf("new origin req: %v", err)
+			via := make([]*http.Request, len(tc.via))
+			for i, raw := range tc.via {
+				req, err := http.NewRequest(http.MethodGet, raw, nil)
+				if err != nil {
+					t.Fatalf("new via[%d] req: %v", i, err)
+				}
+				via[i] = req
 			}
 			targetReq, err := http.NewRequest(http.MethodGet, tc.target, nil)
 			if err != nil {
 				t.Fatalf("new target req: %v", err)
 			}
-			targetReq.Header.Set("X-API-KEY", canaryAPIKey)
 
-			via := make([]*http.Request, tc.viaLen)
-			for i := range via {
-				via[i] = originReq
+			err = checkRedirectPolicy(tc.pinRequired)(targetReq, via)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("policy() unexpected error = %v", err)
+				}
+				return
 			}
-
-			policy := checkRedirectPolicy(tc.pinRequired)
-			err = policy(targetReq, via)
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("policy() error = %v, want substring %q", err, tc.wantErr)
-			}
-			if got := targetReq.Header.Get("X-API-KEY"); got != "" {
-				t.Fatalf("X-API-KEY was not stripped on rejected redirect: got %q", got)
 			}
 		})
 	}

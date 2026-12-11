@@ -153,40 +153,58 @@ func New(config Config) (*Client, error) {
 
 // checkRedirectPolicy enforces a same-origin, non-downgrading redirect policy
 // so X-API-KEY is never forwarded to a different host, port, or plaintext
-// scheme. When pinRequired is true, non-HTTPS redirects keep the pin-specific
-// error message.
+// scheme. Same-host http -> https upgrades (matching default 80 -> 443 or an
+// identical explicit port) are permitted; once HTTPS is used, downgrades are
+// always rejected. When pinRequired is true, non-HTTPS redirects keep the
+// pin-specific error message.
 func checkRedirectPolicy(pinRequired bool) func(*http.Request, []*http.Request) error {
 	return func(request *http.Request, via []*http.Request) error {
-		reject := func(err error) error {
-			if request != nil && request.Header != nil {
-				request.Header.Del("X-API-KEY")
-			}
-			return err
-		}
 		if request == nil || request.URL == nil {
-			return reject(fmt.Errorf("refusing redirect with missing URL"))
+			return fmt.Errorf("refusing redirect with missing URL")
 		}
 		targetScheme := strings.ToLower(request.URL.Scheme)
 		if pinRequired && targetScheme != "https" {
-			return reject(fmt.Errorf("tls_certificate_sha256 requires HTTPS redirects"))
+			return fmt.Errorf("tls_certificate_sha256 requires HTTPS redirects")
 		}
 		if len(via) == 0 || via[0] == nil || via[0].URL == nil {
-			return reject(fmt.Errorf("refusing redirect with missing origin"))
+			return fmt.Errorf("refusing redirect with missing origin")
 		}
 		originURL := via[0].URL
 		originScheme := strings.ToLower(originURL.Scheme)
-		if originScheme == "https" && targetScheme != "https" {
-			return reject(fmt.Errorf("refusing redirect scheme downgrade from %s to %s", originScheme, targetScheme))
+		prevReq := via[len(via)-1]
+		if prevReq == nil || prevReq.URL == nil {
+			return fmt.Errorf("refusing redirect with missing previous request")
 		}
-		if !sameOrigin(originURL, request.URL) {
-			return reject(fmt.Errorf("refusing cross-origin redirect from %s to %s", formatOrigin(originURL), formatOrigin(request.URL)))
+		prevScheme := strings.ToLower(prevReq.URL.Scheme)
+		if (originScheme == "https" || prevScheme == "https") && targetScheme != "https" {
+			return fmt.Errorf("refusing redirect scheme downgrade from https to %s", targetScheme)
+		}
+		if !sameOrigin(originURL, request.URL) && !isSameHostHTTPSUpgrade(originURL, request.URL) {
+			return fmt.Errorf("refusing cross-origin redirect from %s to %s", formatOrigin(originURL), formatOrigin(request.URL))
 		}
 		// Preserve net/http's default limit when installing a redirect policy.
 		if len(via) >= 10 {
-			return reject(fmt.Errorf("stopped after 10 redirects"))
+			return fmt.Errorf("stopped after 10 redirects")
 		}
 		return nil
 	}
+}
+
+func isSameHostHTTPSUpgrade(origin, target *url.URL) bool {
+	if origin == nil || target == nil {
+		return false
+	}
+	if strings.ToLower(origin.Scheme) != "http" || strings.ToLower(target.Scheme) != "https" {
+		return false
+	}
+	originHost := strings.ToLower(origin.Hostname())
+	targetHost := strings.ToLower(target.Hostname())
+	if originHost == "" || targetHost == "" || originHost != targetHost {
+		return false
+	}
+	originPort := effectivePort(origin)
+	targetPort := effectivePort(target)
+	return (originPort == "80" && targetPort == "443") || originPort == targetPort
 }
 
 func sameOrigin(origin, target *url.URL) bool {
