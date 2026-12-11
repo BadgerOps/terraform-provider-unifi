@@ -48,6 +48,7 @@ type Client struct {
 	// written port override, and how often it looks (see settlePortOverride).
 	portSettleTimeout  time.Duration
 	portSettleInterval time.Duration
+	cache              *legacyCache
 }
 
 type apiError struct {
@@ -146,6 +147,7 @@ func New(config Config) (*Client, error) {
 		userAgent:          config.UserAgent,
 		portSettleTimeout:  30 * time.Second,
 		portSettleInterval: time.Second,
+		cache:              newLegacyCache(),
 	}, nil
 }
 

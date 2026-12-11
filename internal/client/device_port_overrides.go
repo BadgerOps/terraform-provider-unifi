@@ -88,12 +88,16 @@ func lockDevicePorts(mac string) func() {
 	return mutex.Unlock
 }
 
-func (c *Client) getLegacyDevice(ctx context.Context, site, mac string) (*legacyDevice, error) {
-	var response legacyResponse[[]legacyDevice]
-	if err := c.doLegacyRequest(ctx, http.MethodGet, []string{"s", site, "stat", "device"}, nil, &response); err != nil {
+func (c *Client) getLegacyDevice(ctx context.Context, site, mac string, fresh bool) (*legacyDevice, error) {
+	data, err := c.legacyDevices(ctx, site, fresh)
+	if err != nil {
+		return nil, err
+	}
+	var devices []legacyDevice
+	if err := json.Unmarshal(data, &devices); err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)
 	}
-	for _, device := range response.Data {
+	for _, device := range devices {
 		if strings.EqualFold(device.MAC, mac) {
 			return &device, nil
 		}
@@ -108,7 +112,11 @@ func (c *Client) GetDevicePortOverride(ctx context.Context, siteID, mac string, 
 	if err != nil {
 		return nil, fmt.Errorf("read port override site: %w", err)
 	}
-	device, err := c.getLegacyDevice(ctx, site, mac)
+	return c.getPortOverride(ctx, site, mac, portIdx, false)
+}
+
+func (c *Client) getPortOverride(ctx context.Context, site, mac string, portIdx int64, fresh bool) (*PortOverride, error) {
+	device, err := c.getLegacyDevice(ctx, site, mac, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +138,7 @@ func (c *Client) SetDevicePortOverride(ctx context.Context, siteID, mac string, 
 	}
 	unlock := lockDevicePorts(mac)
 	defer unlock()
-	device, err := c.getLegacyDevice(ctx, site, mac)
+	device, err := c.getLegacyDevice(ctx, site, mac, true)
 	if err != nil {
 		return nil, err
 	}
@@ -148,10 +156,12 @@ func (c *Client) SetDevicePortOverride(ctx context.Context, siteID, mac string, 
 		overrides = append(overrides, override)
 	}
 	payload := map[string]any{"port_overrides": overrides}
-	if err := c.doLegacyRequest(ctx, http.MethodPut, []string{"s", site, "rest", "device", device.ID}, payload, nil); err != nil {
+	err = c.doLegacyRequest(ctx, http.MethodPut, []string{"s", site, "rest", "device", device.ID}, payload, nil)
+	c.forgetLegacyDevices(site)
+	if err != nil {
 		return nil, fmt.Errorf("update port overrides of %s: %w", mac, err)
 	}
-	return c.settlePortOverride(ctx, siteID, mac, override)
+	return c.settlePortOverride(ctx, site, mac, override)
 }
 
 // settlePortOverride reads the port back until it shows what was written. The
@@ -160,10 +170,10 @@ func (c *Client) SetDevicePortOverride(ctx context.Context, siteID, mac string, 
 // "Provider produced inconsistent result" although the change went through.
 // After portSettleTimeout it returns the last read, so a controller that
 // really kept another value still shows up as a diff.
-func (c *Client) settlePortOverride(ctx context.Context, siteID, mac string, written PortOverride) (*PortOverride, error) {
+func (c *Client) settlePortOverride(ctx context.Context, site, mac string, written PortOverride) (*PortOverride, error) {
 	deadline := time.Now().Add(c.portSettleTimeout)
 	for {
-		stored, err := c.GetDevicePortOverride(ctx, siteID, mac, written.PortIdx)
+		stored, err := c.getPortOverride(ctx, site, mac, written.PortIdx, true)
 		if err != nil && !IsNotFound(err) {
 			return nil, err
 		}
@@ -203,6 +213,10 @@ func portOverrideShows(stored *PortOverride, written PortOverride) bool {
 // networkconf IDs that port overrides use. The legacy object carries the UUID
 // as `external_id`.
 func (c *Client) LegacyNetworkIDs(ctx context.Context, siteID string) (map[string]string, error) {
+	ids, generation, ok := c.cachedLegacyNetworkIDs(siteID)
+	if ok {
+		return ids, nil
+	}
 	site, err := c.resolveLegacySiteReference(ctx, siteID)
 	if err != nil {
 		return nil, fmt.Errorf("list networks site: %w", err)
@@ -211,12 +225,13 @@ func (c *Client) LegacyNetworkIDs(ctx context.Context, siteID string) (map[strin
 	if err := c.doLegacyRequest(ctx, http.MethodGet, []string{"s", site, "rest", "networkconf"}, nil, &response); err != nil {
 		return nil, fmt.Errorf("list legacy networks: %w", err)
 	}
-	ids := make(map[string]string, len(response.Data))
+	ids = make(map[string]string, len(response.Data))
 	for _, network := range response.Data {
 		if network.ExternalID != "" {
 			ids[network.ExternalID] = network.ID
 		}
 	}
+	c.storeLegacyNetworkIDs(siteID, generation, ids)
 	return ids, nil
 }
 
@@ -234,7 +249,7 @@ func (c *Client) GetDeviceManagementNetwork(ctx context.Context, siteID, mac str
 	if err != nil {
 		return "", fmt.Errorf("read management network site: %w", err)
 	}
-	device, err := c.getLegacyDeviceManagement(ctx, site, mac)
+	device, err := c.getLegacyDeviceManagement(ctx, site, mac, false)
 	if err != nil {
 		return "", err
 	}
@@ -251,23 +266,33 @@ func (c *Client) SetDeviceManagementNetwork(ctx context.Context, siteID, mac, ne
 	}
 	unlock := lockDevicePorts(mac)
 	defer unlock()
-	device, err := c.getLegacyDeviceManagement(ctx, site, mac)
+	device, err := c.getLegacyDeviceManagement(ctx, site, mac, true)
 	if err != nil {
 		return "", err
 	}
 	payload := map[string]any{"mgmt_network_id": networkconfID}
-	if err := c.doLegacyRequest(ctx, http.MethodPut, []string{"s", site, "rest", "device", device.ID}, payload, nil); err != nil {
+	err = c.doLegacyRequest(ctx, http.MethodPut, []string{"s", site, "rest", "device", device.ID}, payload, nil)
+	c.forgetLegacyDevices(site)
+	if err != nil {
 		return "", fmt.Errorf("update management network of %s: %w", mac, err)
 	}
-	return c.GetDeviceManagementNetwork(ctx, siteID, mac)
+	stored, err := c.getLegacyDeviceManagement(ctx, site, mac, true)
+	if err != nil {
+		return "", err
+	}
+	return stored.MgmtNetworkconfID, nil
 }
 
-func (c *Client) getLegacyDeviceManagement(ctx context.Context, site, mac string) (*legacyDeviceManagement, error) {
-	var response legacyResponse[[]legacyDeviceManagement]
-	if err := c.doLegacyRequest(ctx, http.MethodGet, []string{"s", site, "stat", "device"}, nil, &response); err != nil {
+func (c *Client) getLegacyDeviceManagement(ctx context.Context, site, mac string, fresh bool) (*legacyDeviceManagement, error) {
+	data, err := c.legacyDevices(ctx, site, fresh)
+	if err != nil {
+		return nil, err
+	}
+	var devices []legacyDeviceManagement
+	if err := json.Unmarshal(data, &devices); err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)
 	}
-	for _, device := range response.Data {
+	for _, device := range devices {
 		if strings.EqualFold(device.MAC, mac) {
 			return &device, nil
 		}
