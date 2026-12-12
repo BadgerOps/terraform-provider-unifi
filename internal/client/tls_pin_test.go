@@ -202,8 +202,11 @@ func TestTLSCertificatePinRedirects(t *testing.T) {
 						t.Fatalf("want one final request, got %d", got)
 					}
 				case "https different certificate":
-					if err == nil || !strings.Contains(err.Error(), "does not match tls_certificate_sha256") {
-						t.Fatalf("want pin mismatch, got %v", err)
+					// Redirecting to another server/port is now rejected as cross-origin
+					// before any TLS handshake occurs; direct pin mismatch is covered by
+					// TestTLSCertificatePinAcceptsOnlyThatCertificate.
+					if err == nil || !strings.Contains(err.Error(), "refusing cross-origin redirect") {
+						t.Fatalf("want cross-origin redirect rejection, got %v", err)
 					}
 				case "https loop":
 					if err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
