@@ -6,18 +6,28 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+This release builds the provider with Go 1.26.12 for three `net/http` and `golang.org/x/net` advisories, and collects four community fixes from dreh23. It is a drop-in upgrade: no schema version or state migration. Against a live Network 11.1.61 deployment it plans the same changes as 0.7.0, with fewer values shown as known after apply.
+
+### Upgrade notes
+
+- **`unifi_dhcp_reservation`**: changing `mac_address` now plans a replacement instead of an in-place update. A change of letter case only is not a replacement.
+- **`unifi_firewall_policy`**: `index` still shows as known after apply on in-place changes, because the controller renumbers it. Don't reference it; it is planned for deprecation in [#96](https://github.com/BadgerOps/terraform-provider-unifi/issues/96).
+
+### Security
+
+- Built with Go 1.26.12 and `golang.org/x/net` v0.65.0 for GO-2026-7049 (`net/http`), GO-2026-7051 and GO-2026-7052 (`golang.org/x/net`). ([#97](https://github.com/BadgerOps/terraform-provider-unifi/pull/97))
+- The scheduled OpenAPI drift check no longer interpolates upstream firmware metadata into its shell step, and validates that metadata before use. This affects repository CI only, not the provider binary. ([#90](https://github.com/BadgerOps/terraform-provider-unifi/pull/90))
+
 ### Changed
 
-- Removed the unused `internal/translate` package and aligned repository documentation (`README.md`, `internal/openapi/README.md`) with the actual `internal/client` boundary, all three controller API layers (Integration OpenAPI, legacy v1, and Network v2), and the full set of registered resources and data sources.
-- Added `ARCHITECTURE.md` and expanded `CONTRIBUTING.md` with a step-by-step resource and data-source authoring guide and checklist.
-- Pinned HashiCorp Terraform `1.5.7` (MPL 2.0) and `python3` in the Nix development shell (`flake.nix`), replaced Perl text substitutions in `scripts/generate-docs.sh` and `scripts/sync-version.sh` with Python 3, updated `scripts/generate-docs.sh` and `scripts/testacc.sh` to prefer `terraform` from `PATH`, and updated contributor setup documentation in `CONTRIBUTING.md` and `README.md`.
-- The legacy API reads that every device and setting resource repeated are cached per provider instance (one Terraform command): the site reference, the site's device list, and the network ID map. A plan with ten switch port resources now lists sites and devices once instead of once per resource. Writes never use the cache: a read-modify-write fetches the current device, reads back fresh, and clears the device cache; every network create, update or delete clears the network map, so a network made in the same apply is found. A read that was in flight during a write doesn't store its stale result.
+- The legacy API reads that every device and setting resource repeated are cached per provider instance (one Terraform command): the site reference, the site's device list, and the network ID map. A plan with ten switch port resources now lists sites and devices once instead of once per resource. Writes never use the cache: a read-modify-write fetches the current device, reads back fresh, and clears the device cache; every network create, update or delete clears the network map, so a network made in the same apply is found. A read that was in flight during a write doesn't store its stale result. ([#89](https://github.com/BadgerOps/terraform-provider-unifi/pull/89), thanks dreh23)
+- Development: the Nix shell provides HashiCorp Terraform 1.5.7 (MPL 2.0) and `python3`, and the doc and version scripts no longer need Perl ([#93](https://github.com/BadgerOps/terraform-provider-unifi/pull/93)). `internal/client` has an `httptest` unit suite with an 85% coverage floor in `make check` ([#99](https://github.com/BadgerOps/terraform-provider-unifi/pull/99)). The unused `internal/translate` package is removed, and `ARCHITECTURE.md` and a resource authoring guide in `CONTRIBUTING.md` are added ([#95](https://github.com/BadgerOps/terraform-provider-unifi/pull/95)).
 
 ### Fixed
 
-- `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement.
-- Fixed `make gofmt-check`, which passed whenever gofmt itself failed: `test -z "$(gofmt -l ...)"` sees no output on an error (a syntax error, or a file list too long for one command line). The check now passes the files through `xargs`, fails on a gofmt error as well as on unformatted files, and lists the files that need formatting.
-- `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show their IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state, and the ordering's synthetic `id` is planned from its site and zones. The policy `index` stays unknown in the plan of a change: it is the policy's position in its zone pair, which the controller renumbers when another policy of the pair is created, deleted or moved in the same apply.
+- `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement. ([#87](https://github.com/BadgerOps/terraform-provider-unifi/pull/87), thanks dreh23)
+- `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show their IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state, and the ordering's synthetic `id` is planned from its site and zones. The policy `index` stays unknown in the plan of a change: it is the policy's position in its zone pair, which the controller renumbers when another policy of the pair is created, deleted or moved in the same apply. ([#88](https://github.com/BadgerOps/terraform-provider-unifi/pull/88), thanks dreh23)
+- `make gofmt-check` passed whenever gofmt itself failed, for example on a syntax error. It now fails on a gofmt error as well as on unformatted files, and lists the files that need formatting. ([#86](https://github.com/BadgerOps/terraform-provider-unifi/pull/86), thanks dreh23)
 
 ## [0.7.0] - 2026-12-07
 
