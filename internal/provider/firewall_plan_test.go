@@ -100,7 +100,7 @@ func TestAccFirewallPlanKeepsKnownValues(t *testing.T) {
 	policy := "unifi_firewall_policy.test"
 	ordering := "unifi_firewall_policy_ordering.test"
 	bothInB := "[unifi_firewall_policy.test.id, unifi_firewall_policy.other.id]"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: firewallPlanTestConfig(api, "first", "b", bothInB)},
@@ -202,7 +202,7 @@ resource "unifi_firewall_policy" "second" {
 func TestAccFirewallPolicyUpdateWhileSiblingDeleted(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: firewallSiblingPolicyConfig(api, true, "second")},

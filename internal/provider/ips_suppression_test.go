@@ -129,7 +129,7 @@ func TestAccResourceIPSSuppression(t *testing.T) {
 	api.ipsSuppression["alerts"] = []any{map[string]any{"gid": 1, "id": 2053457, "category": "emerging-webserver", "signature": "ET WEB_SERVER Possible SQL Injection DELETE FROM", "type": "all"}}
 
 	resourceName := "unifi_setting_ips_suppression.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -219,7 +219,7 @@ func TestResourceIPSSuppressionValidation(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      ipsSuppressionTestConfig(api, testCase.alerts),
@@ -240,7 +240,7 @@ func TestAccResourceIPSSuppressionTrackingModes(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	resourceName := "unifi_setting_ips_suppression.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -271,7 +271,7 @@ func TestAccResourceIPSSuppressionDescriptionFollowsSignature(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	resourceName := "unifi_setting_ips_suppression.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -313,7 +313,7 @@ resource "unifi_setting_ips_suppression" "test" {
   }]
 }
 `
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: config,
@@ -331,7 +331,7 @@ func TestAccResourceIPSSuppressionCreatesMissingSetting(t *testing.T) {
 	defer api.Close()
 	api.ipsSuppression = nil
 	resourceName := "unifi_setting_ips_suppression.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: ipsSuppressionTestConfig(api, `[{ signature_id = 2016642, category = "emerging-webserver", type = "all" }]`),
