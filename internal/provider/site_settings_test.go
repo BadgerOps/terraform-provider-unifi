@@ -133,7 +133,7 @@ func TestAccResourceRemoteSyslog(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	resourceName := "unifi_setting_remote_syslog.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -200,7 +200,7 @@ func TestAccResourceRemoteSyslogNumericPort(t *testing.T) {
 	defer api.Close()
 	api.siteSettings["rsyslogd"]["port"] = 514
 	api.siteSettings["rsyslogd"]["ip"] = "192.0.2.10"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: siteSettingConfig(api, "unifi_setting_remote_syslog", "  enabled = true\n  port = 5514"),
@@ -224,7 +224,7 @@ func TestResourceRemoteSyslogValidation(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      siteSettingConfig(api, "unifi_setting_remote_syslog", testCase.body),
@@ -243,7 +243,7 @@ func TestResourceRemoteSyslogValidation(t *testing.T) {
 func TestAccResourceRemoteSyslogNeedsServer(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config:      siteSettingConfig(api, "unifi_setting_remote_syslog", "  enabled = true"),
@@ -265,7 +265,7 @@ func TestAccResourceRemoteSyslogConsoleOnly(t *testing.T) {
 		"enabled": true, "this_controller": true, "this_controller_encrypted_only": true, "log_all_contents": true,
 	}
 	resourceName := "unifi_setting_remote_syslog.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -293,7 +293,7 @@ func TestAccResourceNTP(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	resourceName := "unifi_setting_ntp.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -342,7 +342,7 @@ func TestAccResourceNTPManualNeedsServers(t *testing.T) {
 	for slot := 1; slot <= 4; slot++ {
 		api.siteSettings["ntp"][fmt.Sprintf("ntp_server_%d", slot)] = ""
 	}
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config:      siteSettingConfig(api, "unifi_setting_ntp", `  mode = "manual"`),
@@ -365,7 +365,7 @@ func TestResourceNTPValidation(t *testing.T) {
 	}
 	for name, testCase := range cases {
 		t.Run(name, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      siteSettingConfig(api, "unifi_setting_ntp", testCase.body),
@@ -384,7 +384,7 @@ func TestAccResourceSNMP(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	resourceName := "unifi_setting_snmp.test"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -418,7 +418,7 @@ func TestAccResourceSiteSettingMissing(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	delete(api.siteSettings, "snmp")
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: siteSettingConfig(api, "unifi_setting_snmp", `  enabled = false`),
@@ -434,7 +434,7 @@ func TestAccResourceRemoteSyslogCreatesMissing(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	delete(api.siteSettings, "rsyslogd")
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -456,7 +456,7 @@ func TestAccResourceNTPManualMissingNeedsServers(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	delete(api.siteSettings, "ntp")
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config:      siteSettingConfig(api, "unifi_setting_ntp", `  mode = "manual"`),
@@ -471,7 +471,7 @@ func TestAccResourceNTPManualMissingNeedsServers(t *testing.T) {
 func TestAccResourceSiteSettingRemovedFromController(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: siteSettingConfig(api, "unifi_setting_ntp", `  mode = "auto"`)},
@@ -537,7 +537,7 @@ func TestAccResourceSiteSettingReadError(t *testing.T) {
 	for _, resourceType := range []string{"unifi_setting_remote_syslog", "unifi_setting_ntp", "unifi_setting_snmp", "unifi_setting_device_management"} {
 		t.Run(resourceType, func(t *testing.T) {
 			body := map[string]string{"unifi_setting_remote_syslog": "  enabled = false", "unifi_setting_ntp": `  mode = "auto"`, "unifi_setting_snmp": "  enabled = false", "unifi_setting_device_management": "  ssh_enabled = true"}[resourceType]
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{
 					{Config: siteSettingConfig(api, resourceType, body)},
@@ -580,7 +580,7 @@ func TestAccResourceDeviceManagement(t *testing.T) {
 		}
 		return nil
 	}
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -639,7 +639,7 @@ func TestResourceDeviceManagementValidation(t *testing.T) {
 	defer api.Close()
 	for name, body := range map[string]string{"hour 24": "  ssh_enabled = true\n  auto_upgrade_hour = 24", "negative hour": "  ssh_enabled = true\n  auto_upgrade_hour = -1"} {
 		t.Run(name, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      siteSettingConfig(api, "unifi_setting_device_management", body),
@@ -670,7 +670,7 @@ func TestFlattenDeviceManagementBadTypes(t *testing.T) {
 func TestAccResourceDeviceManagementMissing(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{Config: siteSettingConfig(api, "unifi_setting_device_management", "  ssh_enabled = true")},

@@ -26,6 +26,8 @@ if [[ -z "${TF_ACC_TERRAFORM_PATH:-}" ]]; then
     TF_ACC_TERRAFORM_PATH="$(command -v terraform)"
   elif [[ -x /usr/bin/terraform ]] && /usr/bin/terraform version 2>/dev/null | grep -q '^Terraform v'; then
     export TF_ACC_TERRAFORM_PATH=/usr/bin/terraform
+  else
+    echo "HashiCorp Terraform binary not found on PATH or at /usr/bin/terraform. Install HashiCorp Terraform (for example via Nix or tfenv) or set TF_ACC_TERRAFORM_PATH." >&2
   fi
 fi
 
