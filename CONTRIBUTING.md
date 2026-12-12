@@ -10,13 +10,13 @@ Thank you for helping improve the UniFi Terraform provider. Bug reports, focused
 
 ## Development setup
 
-The preferred environment is the pinned Nix development shell:
+The preferred environment is the pinned Nix development shell (which includes Go, HashiCorp Terraform `1.5.7`, Python 3, ShellCheck, and the other local check tools):
 
 ```bash
 nix develop
 ```
 
-Without Nix, install the Go version declared in `go.mod`, Terraform, GNU Make, TFLint, and golangci-lint. The commands used by CI are exposed through the `Makefile`.
+Without Nix, install the Go version declared in `go.mod`, Terraform `1.5.7` (matching `.terraform-version`, optional if you only run `make test-unit`), GNU Make, TFLint, `golangci-lint`, `shellcheck`, and `python3`. The commands used by CI are exposed through the `Makefile`.
 
 Create a topic branch in your fork, keep the change focused, and avoid unrelated formatting or generated-file churn.
 
@@ -90,12 +90,23 @@ Do not create a versioned changelog heading, bump provider versions, or modify r
 
 ## Tests and checks
 
+For fast offline feedback without a Terraform binary installed, run pure Go unit tests:
+
+```bash
+make test-unit
+```
+
+`make test-unit` runs `go test -short ./...`, executing pure Go tests across all packages and skipping Terraform CLI-backed provider tests.
+
+To run the full test suite (including mock-controller Terraform CLI tests), ensure HashiCorp Terraform is installed and run `make test`. Test discovery resolves `TF_ACC_TERRAFORM_PATH` automatically when unset by searching `PATH` first (verifying HashiCorp `Terraform v`, including the Nix dev shell and `tfenv` shims) and falling back to `/usr/bin/terraform`. Set `TF_ACC_TERRAFORM_PATH=/path/to/terraform` to override discovery explicitly.
+
 Run the checks relevant to your change. The usual local set is:
 
 ```bash
 make gofmt-check
 make check-version-drift
 make vet
+make test-unit
 make test
 make build
 make lint

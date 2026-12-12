@@ -130,7 +130,7 @@ func TestAccResourceDevicePortOverride(t *testing.T) {
 
 	two := "unifi_device_port_override.two"
 	three := "unifi_device_port_override.three"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -277,7 +277,7 @@ func TestResourceDevicePortOverrideErrors(t *testing.T) {
 			api := newMockUniFiAPI(t)
 			defer api.Close()
 			seedPortOverrides(api)
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config: portOverrideTestConfig(api, fmt.Sprintf(`
@@ -302,7 +302,7 @@ func TestResourceDevicePortOverrideMissingDevice(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	seedPortOverrides(api)
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			Config: portOverrideTestConfig(api, `
@@ -323,7 +323,7 @@ func TestResourceDevicePortOverrideImportID(t *testing.T) {
 	seedPortOverrides(api)
 	for _, id := range []string{"only-site", "site/" + portOverrideSwitchMAC + "/zero", "site/" + portOverrideSwitchMAC + "/0", "/mac/1"} {
 		t.Run(id, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config: portOverrideTestConfig(api, `resource "unifi_device_port_override" "test" {
@@ -375,7 +375,7 @@ resource "unifi_device_port_override" "test" {
 					},
 				)
 			}
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{
 					{ // Taking over an existing port preserves omitted values.
