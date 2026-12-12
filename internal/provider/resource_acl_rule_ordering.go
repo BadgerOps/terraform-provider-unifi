@@ -46,6 +46,7 @@ func (r *aclRuleOrderingResource) Schema(_ context.Context, _ resource.SchemaReq
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				MarkdownDescription: "Synthetic resource ID equal to `site_id`.",
 			},
 			"site_id": schema.StringAttribute{

@@ -59,7 +59,8 @@ func (r *dnsPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 		MarkdownDescription: "Manage a UniFi DNS policy. The active type-specific attributes depend on `type`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
-				Computed: true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"site_id": schema.StringAttribute{
 				Required:            true,
