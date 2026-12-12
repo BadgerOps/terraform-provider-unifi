@@ -105,7 +105,7 @@ func (r *wanSLAResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 func (r *wanSLAResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var config wanSLAModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
-	if resp.Diagnostics.HasError() || config.Monitors.IsNull() || config.Monitors.IsUnknown() {
+	if resp.Diagnostics.HasError() || !isKnownValue(config.Monitors) {
 		return
 	}
 	var monitors []wanSLAMonitorModel
@@ -116,44 +116,64 @@ func (r *wanSLAResource) ValidateConfig(ctx context.Context, req resource.Valida
 	if len(monitors) == 0 {
 		resp.Diagnostics.AddAttributeError(path.Root("monitors"), "No monitors", "A WAN SLA needs at least one monitor.")
 	}
-	if config.MonitorHealthType.ValueString() == "MAJORITY" && len(monitors) < 3 {
+	if isKnownValue(config.MonitorHealthType) && config.MonitorHealthType.ValueString() == "MAJORITY" && len(monitors) < 3 {
 		resp.Diagnostics.AddAttributeError(path.Root("monitor_health_type"), "MAJORITY needs three monitors", fmt.Sprintf("The controller offers MAJORITY only with three or more monitors; got %d.", len(monitors)))
 	}
 	for i, m := range monitors {
-		at := path.Root("monitors").AtListIndex(i)
-		positiveInt64(m.Interval, at.AtName("interval"), &resp.Diagnostics)
-		positiveInt64(m.TimePeriod, at.AtName("time_period"), &resp.Diagnostics)
-		positiveInt64(m.LatencyThreshold, at.AtName("latency_threshold"), &resp.Diagnostics)
-		positiveInt64(m.JitterThreshold, at.AtName("jitter_threshold"), &resp.Diagnostics)
-		if v := m.LossThreshold; knownInt64(v) && (v.ValueInt64() < 0 || v.ValueInt64() > 100) {
-			resp.Diagnostics.AddAttributeError(at.AtName("loss_threshold"), "Invalid loss threshold", fmt.Sprintf("A percentage from 0 to 100; got %d.", v.ValueInt64()))
+		validateWANSLAMonitor(m, path.Root("monitors").AtListIndex(i), &resp.Diagnostics)
+	}
+}
+
+func validateWANSLAMonitor(m wanSLAMonitorModel, at path.Path, diags *diag.Diagnostics) {
+	validateWANSLAMonitorTiming(m, at, diags)
+	validateWANSLAMonitorThresholds(m, at, diags)
+	validateWANSLAMonitorTarget(m, at, diags)
+}
+
+func validateWANSLAMonitorTiming(m wanSLAMonitorModel, at path.Path, diags *diag.Diagnostics) {
+	positiveInt64(m.Interval, at.AtName("interval"), diags)
+	positiveInt64(m.TimePeriod, at.AtName("time_period"), diags)
+	if isKnownValue(m.Interval) && isKnownValue(m.TimePeriod) && m.TimePeriod.ValueInt64() < m.Interval.ValueInt64() {
+		diags.AddAttributeError(at.AtName("time_period"), "Period shorter than the interval", "time_period must cover at least one probe.")
+	}
+}
+
+func validateWANSLAMonitorThresholds(m wanSLAMonitorModel, at path.Path, diags *diag.Diagnostics) {
+	positiveInt64(m.LatencyThreshold, at.AtName("latency_threshold"), diags)
+	positiveInt64(m.JitterThreshold, at.AtName("jitter_threshold"), diags)
+	if v := m.LossThreshold; isKnownValue(v) && (v.ValueInt64() < 0 || v.ValueInt64() > 100) {
+		diags.AddAttributeError(at.AtName("loss_threshold"), "Invalid loss threshold", fmt.Sprintf("A percentage from 0 to 100; got %d.", v.ValueInt64()))
+	}
+	if m.LossThreshold.IsNull() && m.LatencyThreshold.IsNull() && m.JitterThreshold.IsNull() {
+		diags.AddAttributeError(at, "No threshold", "Set at least one of loss_threshold, latency_threshold or jitter_threshold, or the monitor never fails.")
+	}
+}
+
+func validateWANSLAMonitorTarget(m wanSLAMonitorModel, at path.Path, diags *diag.Diagnostics) {
+	if !isKnownValue(m.Type) {
+		return
+	}
+	switch m.Type.ValueString() {
+	case "ICMP":
+		if m.Target.IsNull() {
+			diags.AddAttributeError(at.AtName("target"), "Missing target", "An ICMP monitor needs the host to ping.")
 		}
-		if knownInt64(m.Interval) && knownInt64(m.TimePeriod) && m.TimePeriod.ValueInt64() < m.Interval.ValueInt64() {
-			resp.Diagnostics.AddAttributeError(at.AtName("time_period"), "Period shorter than the interval", "time_period must cover at least one probe.")
+		if !m.Domain.IsNull() {
+			diags.AddAttributeError(at.AtName("domain"), "Domain on an ICMP monitor", "Only DNS monitors resolve a domain.")
 		}
-		if m.Type.ValueString() == "ICMP" && m.Target.IsNull() {
-			resp.Diagnostics.AddAttributeError(at.AtName("target"), "Missing target", "An ICMP monitor needs the host to ping.")
-		}
+	case "DNS":
 		// The controller refuses a DNS monitor without a server (api.err.InvalidDnstargetException).
-		if m.Type.ValueString() == "DNS" && m.Target.IsNull() {
-			resp.Diagnostics.AddAttributeError(at.AtName("target"), "Missing target", "A DNS monitor needs the DNS server to ask.")
+		if m.Target.IsNull() {
+			diags.AddAttributeError(at.AtName("target"), "Missing target", "A DNS monitor needs the DNS server to ask.")
 		}
-		if m.Type.ValueString() == "DNS" && m.Domain.IsNull() {
-			resp.Diagnostics.AddAttributeError(at.AtName("domain"), "Missing domain", "A DNS monitor needs the name to resolve.")
-		}
-		if m.Type.ValueString() == "ICMP" && !m.Domain.IsNull() {
-			resp.Diagnostics.AddAttributeError(at.AtName("domain"), "Domain on an ICMP monitor", "Only DNS monitors resolve a domain.")
-		}
-		if m.LossThreshold.IsNull() && m.LatencyThreshold.IsNull() && m.JitterThreshold.IsNull() {
-			resp.Diagnostics.AddAttributeError(at, "No threshold", "Set at least one of loss_threshold, latency_threshold or jitter_threshold, or the monitor never fails.")
+		if m.Domain.IsNull() {
+			diags.AddAttributeError(at.AtName("domain"), "Missing domain", "A DNS monitor needs the name to resolve.")
 		}
 	}
 }
 
-func knownInt64(v types.Int64) bool { return !v.IsNull() && !v.IsUnknown() }
-
 func positiveInt64(v types.Int64, at path.Path, diags *diag.Diagnostics) {
-	if knownInt64(v) && v.ValueInt64() < 1 {
+	if isKnownValue(v) && v.ValueInt64() < 1 {
 		diags.AddAttributeError(at, "Must be positive", fmt.Sprintf("Expected 1 or more; got %d.", v.ValueInt64()))
 	}
 }

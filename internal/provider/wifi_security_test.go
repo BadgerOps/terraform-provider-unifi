@@ -5,6 +5,9 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/badgerops/terraform-provider-unifi/internal/client"
@@ -46,12 +49,13 @@ func TestValidateWifiRadiusConfigurationNASID(t *testing.T) {
 			if diagnostics.HasError() {
 				t.Fatalf("construct RADIUS configuration: %v", diagnostics)
 			}
-			err := validateWifiRadiusConfiguration(context.Background(), radius)
-			if testCase.valid && err != nil {
-				t.Fatalf("validateWifiRadiusConfiguration() error = %v", err)
+			var diags diag.Diagnostics
+			validateWifiRadiusConfiguration(context.Background(), radius, "security_configuration.radius_configuration", path.Root("security_configuration").AtName("radius_configuration"), &diags)
+			if testCase.valid && diags.HasError() {
+				t.Fatalf("validateWifiRadiusConfiguration() diagnostics = %v", diags)
 			}
-			if !testCase.valid && err == nil {
-				t.Fatal("validateWifiRadiusConfiguration() error = nil, want error")
+			if !testCase.valid && !diags.HasError() {
+				t.Fatal("validateWifiRadiusConfiguration() diagnostics = nil, want error")
 			}
 		})
 	}
@@ -70,21 +74,29 @@ func TestValidateWifiRadiusConfigurationEnums(t *testing.T) {
 		radius, _ := types.ObjectValue(wifiRadiusConfigurationAttrTypes(), map[string]attr.Value{
 			"profile_id": types.StringValue("00000000-0000-0000-0000-000000000101"), "nas_id": nasID, "mac_authentication_configuration": macAuth,
 		})
-		if err := validateWifiRadiusConfiguration(context.Background(), radius); err != nil {
-			t.Fatalf("source %s rejected: %v", source, err)
+		var diags diag.Diagnostics
+		validateWifiRadiusConfiguration(context.Background(), radius, "security_configuration.radius_configuration", path.Root("security_configuration").AtName("radius_configuration"), &diags)
+		if diags.HasError() {
+			t.Fatalf("source %s rejected: %v", source, diags)
 		}
 	}
 }
 
 func TestValidateWifiSecurityMode(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
+	attrPath := path.Root("security_configuration").AtName("security_mode")
 	for _, value := range []string{"DEFAULT", "HIGH_SECURITY_192_BIT"} {
-		if err := validateWifiSecurityMode(types.StringValue(value)); err != nil {
-			t.Fatalf("validateWifiSecurityMode(%q) error = %v", value, err)
+		var resp validator.StringResponse
+		wifiSecurityModes.ValidateString(ctx, validator.StringRequest{Path: attrPath, ConfigValue: types.StringValue(value)}, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("wifiSecurityModes(%q) diagnostics = %v", value, resp.Diagnostics)
 		}
 	}
-	if err := validateWifiSecurityMode(types.StringValue("UNKNOWN")); err == nil {
-		t.Fatal("validateWifiSecurityMode(UNKNOWN) error = nil, want error")
+	var resp validator.StringResponse
+	wifiSecurityModes.ValidateString(ctx, validator.StringRequest{Path: attrPath, ConfigValue: types.StringValue("UNKNOWN")}, &resp)
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("wifiSecurityModes(UNKNOWN) diagnostics = nil, want error")
 	}
 }
 
@@ -182,8 +194,10 @@ func TestValidateWifiBroadcastModelIoTAllowsSupportedSecurity(t *testing.T) {
 		SecurityConfiguration: wifiSecurityWithField(t, "", nil),
 	}
 
-	if err := validateWifiBroadcastModel(context.Background(), plan); err != nil {
-		t.Fatalf("validateWifiBroadcastModel() error = %v", err)
+	var diags diag.Diagnostics
+	validateWifiBroadcastModel(context.Background(), plan, &diags)
+	if diags.HasError() {
+		t.Fatalf("validateWifiBroadcastModel() diagnostics = %v", diags)
 	}
 }
 
@@ -213,8 +227,10 @@ func TestValidateWifiBroadcastModelStandardAllowsIoTUnsupportedSecurityFields(t 
 			BSSTransitionEnabled:       types.BoolValue(true),
 		}
 
-		if err := validateWifiBroadcastModel(context.Background(), plan); err != nil {
-			t.Fatalf("validateWifiBroadcastModel() error = %v for %s", err, testCase.field)
+		var diags diag.Diagnostics
+		validateWifiBroadcastModel(context.Background(), plan, &diags)
+		if diags.HasError() {
+			t.Fatalf("validateWifiBroadcastModel() diagnostics = %v for %s", diags, testCase.field)
 		}
 	}
 }
@@ -287,13 +303,14 @@ func TestValidateWifiBroadcastModelPresharedKeysForbidNetwork(t *testing.T) {
 
 	plan := wifiStandardPlan(wifiNativeNetwork(t), wifiPresharedKeySecurity(t, false))
 
-	err := validateWifiBroadcastModel(context.Background(), plan)
-	if err == nil {
-		t.Fatal("validateWifiBroadcastModel() error = nil, want error")
+	var diags diag.Diagnostics
+	validateWifiBroadcastModel(context.Background(), plan, &diags)
+	if !diags.HasError() {
+		t.Fatal("validateWifiBroadcastModel() diagnostics = nil, want error")
 	}
 	expected := "network must not be set when security_configuration.preshared_keys is set, because each preshared key carries its own network"
-	if err.Error() != expected {
-		t.Fatalf("validateWifiBroadcastModel() error = %q, want %q", err.Error(), expected)
+	if diags[0].Detail() != expected {
+		t.Fatalf("validateWifiBroadcastModel() detail = %q, want %q", diags[0].Detail(), expected)
 	}
 }
 
@@ -302,8 +319,10 @@ func TestValidateWifiBroadcastModelPresharedKeysWithoutNetwork(t *testing.T) {
 
 	plan := wifiStandardPlan(types.ObjectNull(wifiNetworkAttrTypes()), wifiPresharedKeySecurity(t, false))
 
-	if err := validateWifiBroadcastModel(context.Background(), plan); err != nil {
-		t.Fatalf("validateWifiBroadcastModel() error = %v", err)
+	var diags diag.Diagnostics
+	validateWifiBroadcastModel(context.Background(), plan, &diags)
+	if diags.HasError() {
+		t.Fatalf("validateWifiBroadcastModel() diagnostics = %v", diags)
 	}
 }
 
@@ -312,13 +331,14 @@ func TestValidateWifiBroadcastModelPresharedKeysForbidPassphrase(t *testing.T) {
 
 	plan := wifiStandardPlan(types.ObjectNull(wifiNetworkAttrTypes()), wifiPresharedKeySecurity(t, true))
 
-	err := validateWifiBroadcastModel(context.Background(), plan)
-	if err == nil {
-		t.Fatal("validateWifiBroadcastModel() error = nil, want error")
+	var diags diag.Diagnostics
+	validateWifiBroadcastModel(context.Background(), plan, &diags)
+	if !diags.HasError() {
+		t.Fatal("validateWifiBroadcastModel() diagnostics = nil, want error")
 	}
 	expected := "security_configuration.passphrase and security_configuration.preshared_keys are mutually exclusive"
-	if err.Error() != expected {
-		t.Fatalf("validateWifiBroadcastModel() error = %q, want %q", err.Error(), expected)
+	if diags[0].Detail() != expected {
+		t.Fatalf("validateWifiBroadcastModel() detail = %q, want %q", diags[0].Detail(), expected)
 	}
 }
 
@@ -327,12 +347,13 @@ func TestValidateWifiBroadcastModelNetworkRequiredWithoutPresharedKeys(t *testin
 
 	plan := wifiStandardPlan(types.ObjectNull(wifiNetworkAttrTypes()), wifiSecurityWithField(t, "", nil))
 
-	err := validateWifiBroadcastModel(context.Background(), plan)
-	if err == nil {
-		t.Fatal("validateWifiBroadcastModel() error = nil, want error")
+	var diags diag.Diagnostics
+	validateWifiBroadcastModel(context.Background(), plan, &diags)
+	if !diags.HasError() {
+		t.Fatal("validateWifiBroadcastModel() diagnostics = nil, want error")
 	}
 	expected := "network is required unless security_configuration.preshared_keys is set"
-	if err.Error() != expected {
-		t.Fatalf("validateWifiBroadcastModel() error = %q, want %q", err.Error(), expected)
+	if diags[0].Detail() != expected {
+		t.Fatalf("validateWifiBroadcastModel() detail = %q, want %q", diags[0].Detail(), expected)
 	}
 }
