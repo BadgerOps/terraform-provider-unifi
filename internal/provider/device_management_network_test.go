@@ -35,7 +35,7 @@ func TestAccResourceDeviceManagementNetwork(t *testing.T) {
 	portsBefore := fmt.Sprint(deviceField(api, "port_overrides"))
 
 	mini := "unifi_device_management_network.mini"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -98,7 +98,7 @@ func TestResourceDeviceManagementNetworkErrors(t *testing.T) {
 	api := newMockUniFiAPI(t)
 	defer api.Close()
 	seedPortOverrides(api)
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{
 			{
@@ -134,7 +134,7 @@ func TestResourceDeviceManagementNetworkWithoutIntegrationID(t *testing.T) {
 	defer api.Close()
 	seedPortOverrides(api)
 	api.legacyDevices[1]["mgmt_network_id"] = "legacy-wan"
-	resource.UnitTest(t, resource.TestCase{
+	runProviderUnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []resource.TestStep{{
 			ResourceName:      "unifi_device_management_network.mini",
@@ -163,7 +163,7 @@ func TestResourceDeviceMACMustBeLowerCase(t *testing.T) {
 }`, portOverrideDefaultID),
 	} {
 		t.Run(name, func(t *testing.T) {
-			resource.UnitTest(t, resource.TestCase{
+			runProviderUnitTest(t, resource.TestCase{
 				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 				Steps: []resource.TestStep{{
 					Config:      portOverrideTestConfig(api, body),

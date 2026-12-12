@@ -273,6 +273,8 @@ nix develop
 
 The provider supports HashiCorp Terraform `>= 1.5.0`. CI validates the minimum supported release (`1.5.0`) and the maintained release (`1.5.7`). The Nix development shell provides HashiCorp Terraform `1.5.7` (matching `.terraform-version`), Python 3, Go, ShellCheck, and the other local check tools out of the box, with OpenTofu also available as `tofu`. Outside Nix, you can install Terraform `1.5.7` directly or via `tfenv` using `.terraform-version`.
 
+For fast offline checks without a Terraform binary installed, run `make test-unit` (`go test -short ./...`), which runs pure Go tests and skips Terraform CLI tests. Both `make test` and `make testacc` resolve `TF_ACC_TERRAFORM_PATH` automatically when unset by searching `PATH` first (verifying HashiCorp `Terraform v`, including the Nix dev shell and `tfenv` shims) and falling back to `/usr/bin/terraform`; set `TF_ACC_TERRAFORM_PATH` explicitly to override the binary path.
+
 If you use `direnv`, the flake also provides `direnv` in the dev shell. A simple local setup is:
 
 ```bash
@@ -299,6 +301,7 @@ Useful local commands:
 
 ```bash
 make fmt
+make test-unit
 make test
 make build
 make check
