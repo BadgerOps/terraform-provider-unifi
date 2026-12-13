@@ -94,7 +94,7 @@ func (r *deviceManagementResource) apply(ctx context.Context, planned tfsdk.Plan
 		return
 	}
 	model := flattenDeviceManagement(plan.SiteID, setting, diags)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func (r *deviceManagementResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -112,7 +112,7 @@ func (r *deviceManagementResource) Read(ctx context.Context, req resource.ReadRe
 		return
 	}
 	model := flattenDeviceManagement(state.SiteID, setting, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves device access as it is: the setting can't be removed, and

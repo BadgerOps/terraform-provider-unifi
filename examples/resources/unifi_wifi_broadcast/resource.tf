@@ -45,6 +45,7 @@ resource "unifi_wifi_broadcast" "staff" {
     type                      = "WPA2_WPA3_PERSONAL"
     passphrase                = "replace-with-strong-passphrase"
     pmf_mode                  = "OPTIONAL"
+    fast_roaming_enabled      = false
     wpa3_fast_roaming_enabled = false
 
     sae_configuration = {

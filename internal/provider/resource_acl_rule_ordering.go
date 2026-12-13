@@ -137,13 +137,9 @@ func (r *aclRuleOrderingResource) applyOrdering(ctx context.Context, plan aclRul
 func (r *aclRuleOrderingResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID string, ordering *client.ACLRuleOrdering) {
 	orderedRuleIDs, valueDiags := stringListValue(ctx, ordering.OrderedACLRuleIDs)
 	diags.Append(valueDiags...)
-	if diags.HasError() {
-		return
-	}
-
-	diags.Append(state.Set(ctx, &aclRuleOrderingResourceModel{
+	setStateIfNoError(ctx, state, diags, &aclRuleOrderingResourceModel{
 		ID:                types.StringValue(siteID),
 		SiteID:            types.StringValue(siteID),
 		OrderedACLRuleIDs: orderedRuleIDs,
-	})...)
+	})
 }

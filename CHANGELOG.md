@@ -29,6 +29,7 @@ This release hardens the API client and checks configuration at plan time. It is
 
 ### Fixed
 
+- `unifi_network` and `unifi_wifi_broadcast`: updates now perform a raw-JSON read-modify-write (`GET` then `PUT`) so unmodelled controller settings (such as IPv6 configuration, outbound NAT, unmodelled DHCP server options, and unmodelled WiFi settings like MLO, mDNS proxy, multicast/client filtering, blackout schedules, and captive portal settings) are preserved instead of silently deleted. Clearing a modelled optional attribute still removes it, read-only fields are stripped before `PUT`, and changing `management`, DHCP `mode`, or WiFi `type` drops incompatible subtype-only unmodelled keys.
 - `unifi_firewall_policy_ordering` is removed from state when the controller reports it not found, instead of failing the read. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
 
 ## [0.7.1] - 2026-12-12

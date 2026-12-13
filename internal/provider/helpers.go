@@ -13,6 +13,7 @@ import (
 	frameworkpath "github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -28,6 +29,16 @@ func configureResource(request resource.ConfigureRequest, response *resource.Con
 	}
 
 	return providerData
+}
+
+// setStateIfNoError writes model to Terraform state only when diagnostics
+// contain no errors, preventing partial or invalid flattened models from
+// overwriting prior state.
+func setStateIfNoError(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, model any) {
+	if diags.HasError() {
+		return
+	}
+	diags.Append(state.Set(ctx, model)...)
 }
 
 func parseCompositeImportID(raw string) (string, string, error) {

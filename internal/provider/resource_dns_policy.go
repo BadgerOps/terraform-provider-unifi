@@ -375,5 +375,5 @@ func (r *dnsPolicyResource) writeState(ctx context.Context, state *tfsdk.State, 
 		TTLSeconds:       nullableInt64(dnsPolicy.TTLSeconds),
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
