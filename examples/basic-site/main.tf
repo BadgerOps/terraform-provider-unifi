@@ -97,6 +97,7 @@ resource "unifi_wifi_broadcast" "trusted" {
     type                      = "WPA2_WPA3_PERSONAL"
     passphrase                = var.wifi_passphrase
     pmf_mode                  = "OPTIONAL"
+    fast_roaming_enabled      = false
     wpa3_fast_roaming_enabled = false
 
     sae_configuration = {
