@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -79,8 +80,31 @@ func (p *unifiProvider) Configure(ctx context.Context, request provider.Configur
 		return
 	}
 
+	unknownAttributes := []struct {
+		name    string
+		unknown bool
+	}{
+		{name: "api_url", unknown: data.APIURL.IsUnknown()},
+		{name: "api_key", unknown: data.APIKey.IsUnknown()},
+		{name: "allow_insecure", unknown: data.AllowInsecure.IsUnknown()},
+		{name: "request_timeout_seconds", unknown: data.RequestTimeoutSeconds.IsUnknown()},
+		{name: "tls_certificate_sha256", unknown: data.TLSCertSHA256.IsUnknown()},
+	}
+	for _, attr := range unknownAttributes {
+		if attr.unknown {
+			response.Diagnostics.AddAttributeError(
+				path.Root(attr.name),
+				fmt.Sprintf("Unknown %s value", attr.name),
+				fmt.Sprintf("The provider cannot be configured because %q is unknown. Terraform must know this value before configuring the provider.", attr.name),
+			)
+		}
+	}
+	if response.Diagnostics.HasError() {
+		return
+	}
+
 	var requestTimeout time.Duration
-	if !data.RequestTimeoutSeconds.IsNull() && !data.RequestTimeoutSeconds.IsUnknown() {
+	if !data.RequestTimeoutSeconds.IsNull() {
 		seconds := data.RequestTimeoutSeconds.ValueInt64()
 		if seconds < 1 {
 			response.Diagnostics.AddError(
