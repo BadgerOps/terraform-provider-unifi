@@ -78,6 +78,27 @@ func TestFirewallPolicyTrafficFilterUnmarshalJSONMACAddressVariants(t *testing.T
 			wantType:    "MAC_ADDRESS",
 			wantMACList: []string{"AA:BB:CC:DD:EE:FF", "11:22:33:44:55:66"},
 		},
+		{
+			name:     "null mac address filter",
+			payload:  `{"type":"NETWORK","macAddressFilter":null,"networkFilter":{"networkIds":["00000000-0000-0000-0000-000000000111"],"matchOpposite":false}}`,
+			wantType: "NETWORK",
+		},
+		{
+			name:     "whitespace-padded null mac address filter",
+			payload:  "{\"type\":\"NETWORK\",\"macAddressFilter\":  \n\t null \r }",
+			wantType: "NETWORK",
+		},
+		{
+			name:     "omitted mac address filter",
+			payload:  `{"type":"NETWORK","networkFilter":{"networkIds":["00000000-0000-0000-0000-000000000111"],"matchOpposite":false}}`,
+			wantType: "NETWORK",
+		},
+		{
+			name:           "explicit empty string mac address filter",
+			payload:        `{"type":"NETWORK","macAddressFilter":""}`,
+			wantType:       "NETWORK",
+			wantMACAddress: stringPtr(""),
+		},
 	}
 
 	for _, testCase := range testCases {
@@ -102,7 +123,7 @@ func TestFirewallPolicyTrafficFilterUnmarshalJSONMACAddressVariants(t *testing.T
 				if got.MACAddressFilter != nil {
 					t.Fatalf("MACAddressFilter = %#v, want nil", got.MACAddressFilter)
 				}
-			default:
+			case testCase.wantMACList != nil:
 				if got.MACAddress != nil {
 					t.Fatalf("MACAddress = %#v, want nil", got.MACAddress)
 				}
@@ -117,6 +138,64 @@ func TestFirewallPolicyTrafficFilterUnmarshalJSONMACAddressVariants(t *testing.T
 						t.Fatalf("MACAddressFilter[%d] = %q, want %q", index, got.MACAddressFilter.MacAddresses[index], want)
 					}
 				}
+			default:
+				if got.MACAddress != nil {
+					t.Fatalf("MACAddress = %#v, want nil", got.MACAddress)
+				}
+				if got.MACAddressFilter != nil {
+					t.Fatalf("MACAddressFilter = %#v, want nil", got.MACAddressFilter)
+				}
+			}
+		})
+	}
+}
+
+func TestFirewallPolicyTrafficFilterUnmarshalJSONNullMACAddressRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	payload := `{"type":"NETWORK","macAddressFilter":null,"networkFilter":{"networkIds":["00000000-0000-0000-0000-000000000111"],"matchOpposite":false}}`
+
+	var filter FirewallPolicyTrafficFilter
+	if err := json.Unmarshal([]byte(payload), &filter); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+
+	got, err := json.Marshal(filter)
+	if err != nil {
+		t.Fatalf("json.Marshal() error = %v", err)
+	}
+
+	want := `{"type":"NETWORK","networkFilter":{"networkIds":["00000000-0000-0000-0000-000000000111"],"matchOpposite":false}}`
+	if !jsonEqual(got, []byte(want)) {
+		t.Fatalf("json.Marshal() = %s, want %s", got, want)
+	}
+}
+
+func TestFirewallPolicyTrafficFilterUnmarshalJSONMalformedMACAddressFilter(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		payload string
+	}{
+		{
+			name:    "number",
+			payload: `{"type":"NETWORK","macAddressFilter":123}`,
+		},
+		{
+			name:    "boolean",
+			payload: `{"type":"NETWORK","macAddressFilter":true}`,
+		},
+	}
+
+	for _, testCase := range testCases {
+		testCase := testCase
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got FirewallPolicyTrafficFilter
+			if err := json.Unmarshal([]byte(testCase.payload), &got); err == nil {
+				t.Fatalf("json.Unmarshal() error = nil, want error for payload %s", testCase.payload)
 			}
 		})
 	}
