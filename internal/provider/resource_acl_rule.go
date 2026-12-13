@@ -506,11 +506,7 @@ func expandACLMACFilter(ctx context.Context, value types.Object, path string, di
 func (r *aclRuleResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, aclRule *client.ACLRule) {
 	model, diagnostics := buildACLRuleStateModel(ctx, siteID, aclRule)
 	diags.Append(diagnostics...)
-	if diags.HasError() {
-		return
-	}
-
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func buildACLRuleStateModel(ctx context.Context, siteID types.String, aclRule *client.ACLRule) (aclRuleDataSourceModel, diag.Diagnostics) {

@@ -203,7 +203,7 @@ func (r *dhcpReservationResource) writeState(
 		Enabled:    types.BoolValue(reservation.Enabled),
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func dhcpReservationResourceID(siteID, macAddress string) string {
