@@ -139,11 +139,11 @@ jobs:
           printf '%s\n' "${GPG_PRIVATE_KEY}" | gpg --batch --import
           fingerprint="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
           test -n "${fingerprint}"
-          gpg \
+          printf '%s\n' "${PASSPHRASE}" | gpg \
             --batch \
             --yes \
             --pinentry-mode loopback \
-            --passphrase "${PASSPHRASE}" \
+            --passphrase-fd 0 \
             --local-user "${fingerprint}" \
             --detach-sign \
             --output "${signature_file}" \

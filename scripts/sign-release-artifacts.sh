@@ -45,11 +45,11 @@ if [[ -z "${fingerprint}" ]]; then
   exit 1
 fi
 
-gpg \
+printf '%s\n' "${PASSPHRASE}" | gpg \
   --batch \
   --yes \
   --pinentry-mode loopback \
-  --passphrase "${PASSPHRASE}" \
+  --passphrase-fd 0 \
   --local-user "${fingerprint}" \
   --detach-sign \
   --output "${signature_file}" \
