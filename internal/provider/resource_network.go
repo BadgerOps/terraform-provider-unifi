@@ -118,7 +118,7 @@ func (r *networkResource) Metadata(_ context.Context, request resource.MetadataR
 
 func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, response *resource.SchemaResponse) {
 	response.Schema = schema.Schema{
-		MarkdownDescription: "Manage a UniFi network using the current integration API network model.",
+		MarkdownDescription: "Manage a UniFi network using the current integration API network model. Updates read the existing controller network before sending PUT so unmodelled controller settings (such as IPv6 configuration, outbound NAT configuration, and unmodelled DHCP options like NTP, PXE, option 43, TFTP, time offset, WPAD, and WINS) are preserved intact. Clearing a modelled optional attribute removes it on update; changing `management` or DHCP `mode` drops unmodelled settings that are invalid for the new mode.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:      true,
@@ -143,7 +143,8 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Required: true,
 			},
 			"vlan_id": schema.Int64Attribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.Int64{int64Between{min: 1, max: 4094}},
 			},
 			"isolation_enabled": schema.BoolAttribute{
 				Optional: true,
@@ -179,10 +180,12 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 						Required: true,
 					},
 					"host_ip_address": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{ipv4AddressValidator{}},
 					},
 					"prefix_length": schema.Int64Attribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.Int64{int64Between{min: 1, max: 32}},
 					},
 					"additional_host_ip_subnets": schema.SetAttribute{
 						Optional:    true,
@@ -196,10 +199,12 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 								Validators: []validator.String{networkDHCPModes},
 							},
 							"start_ip_address": schema.StringAttribute{
-								Optional: true,
+								Optional:   true,
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"end_ip_address": schema.StringAttribute{
-								Optional: true,
+								Optional:   true,
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"dhcp_server_ip_addresses": schema.SetAttribute{
 								Optional:    true,
@@ -216,7 +221,8 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 								Optional: true,
 							},
 							"gateway_ip_address_override": schema.StringAttribute{
-								Optional: true,
+								Optional:   true,
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"domain_name": schema.StringAttribute{
 								Optional: true,
@@ -611,7 +617,7 @@ func (r *networkResource) writeState(ctx context.Context, state *tfsdk.State, di
 		Default:               types.BoolValue(network.Default),
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func flattenNetworkIPv4Configuration(ctx context.Context, ipv4Configuration *client.IPv4Configuration) (types.Object, diag.Diagnostics) {

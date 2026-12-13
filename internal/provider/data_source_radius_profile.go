@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*radiusProfileDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*radiusProfileDataSource)(nil)
+	_ datasource.DataSource                     = (*radiusProfileDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*radiusProfileDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*radiusProfileDataSource)(nil)
 )
 
 type radiusProfileDataSource struct {
@@ -50,6 +51,12 @@ func (d *radiusProfileDataSource) Schema(_ context.Context, _ datasource.SchemaR
 				Computed: true,
 			},
 		},
+	}
+}
+
+func (d *radiusProfileDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

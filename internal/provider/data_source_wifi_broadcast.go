@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*wifiBroadcastDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*wifiBroadcastDataSource)(nil)
+	_ datasource.DataSource                     = (*wifiBroadcastDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*wifiBroadcastDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*wifiBroadcastDataSource)(nil)
 )
 
 type wifiBroadcastDataSource struct {
@@ -194,6 +195,12 @@ func (d *wifiBroadcastDataSource) Schema(_ context.Context, _ datasource.SchemaR
 				},
 			},
 		},
+	}
+}
+
+func (d *wifiBroadcastDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

@@ -1,10 +1,14 @@
 package provider
 
 import (
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 func TestAccResourceWifiBroadcast(t *testing.T) {
@@ -330,6 +334,122 @@ resource "unifi_wifi_broadcast" "test" {
 `,
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr("unifi_wifi_broadcast.test", "security_configuration.pmf_mode", "OPTIONAL"),
+				),
+			},
+		},
+	})
+}
+
+func TestAccResourceWifiBroadcastImportAndUpdatePreservesUnmodelledFields(t *testing.T) {
+	api := newMockUniFiAPI(t)
+	defer api.Close()
+
+	broadcastID := "33333333-3333-4333-8333-333333333399"
+	api.mu.Lock()
+	api.rawWifiBroadcasts[api.siteID] = map[string]json.RawMessage{
+		broadcastID: json.RawMessage(`{
+			"id": "` + broadcastID + `",
+			"metadata": {"origin": "USER_DEFINED"},
+			"type": "STANDARD",
+			"name": "brownfield-wifi",
+			"enabled": true,
+			"network": {"type": "NATIVE"},
+			"securityConfiguration": {"type": "OPEN", "encryption": "ENHANCED_OPEN"},
+			"clientIsolationEnabled": false,
+			"hideName": false,
+			"uapsdEnabled": true,
+			"multicastToUnicastConversionEnabled": false,
+			"broadcastingFrequenciesGHz": [2.4, 5],
+			"advertiseDeviceName": false,
+			"arpProxyEnabled": false,
+			"bandSteeringEnabled": false,
+			"bssTransitionEnabled": true,
+			"mdnsProxyConfiguration": {"mode": "CUSTOM"},
+			"multicastFilteringPolicy": {"action": "ALLOW"},
+			"basicDataRateKbpsByFrequencyGHz": {"2.4": 12000},
+			"clientFilteringPolicy": {"action": "BLOCK"},
+			"blackoutScheduleConfiguration": {"days": []},
+			"hotspotConfiguration": {"type": "CAPTIVE_PORTAL"},
+			"mloEnabled": true,
+			"dtimPeriodByFrequencyGHzOverride": {"2.4": 1, "5": 3},
+			"handoffSuggestionsConfiguration": {"enabled": true}
+		}`),
+	}
+	api.mu.Unlock()
+
+	resourceName := "unifi_wifi_broadcast.brownfield"
+	baseConfig := func(bandSteering bool) string {
+		return siteLookupConfig(api.URL()) + fmt.Sprintf(`
+resource "unifi_wifi_broadcast" "brownfield" {
+  site_id                                 = data.unifi_site.main.id
+  type                                    = "STANDARD"
+  name                                    = "brownfield-wifi"
+  enabled                                 = true
+  client_isolation_enabled                = false
+  hide_name                               = false
+  uapsd_enabled                           = true
+  multicast_to_unicast_conversion_enabled = false
+  broadcasting_frequencies_ghz            = [2.4, 5]
+  advertise_device_name                   = false
+  arp_proxy_enabled                       = false
+  band_steering_enabled                   = %t
+  bss_transition_enabled                  = true
+
+  network = {
+    type = "NATIVE"
+  }
+
+  security_configuration = {
+    type       = "OPEN"
+    encryption = "ENHANCED_OPEN"
+  }
+}
+`, bandSteering)
+	}
+
+	runProviderUnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:             baseConfig(false),
+				ResourceName:       resourceName,
+				ImportState:        true,
+				ImportStateId:      fmt.Sprintf("%s/%s", api.siteID, broadcastID),
+				ImportStatePersist: true,
+			},
+			{
+				Config: baseConfig(true),
+				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
+					plancheck.ExpectResourceAction(resourceName, plancheck.ResourceActionUpdate),
+				}},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "band_steering_enabled", "true"),
+					func(*terraform.State) error {
+						api.mu.Lock()
+						raw := api.rawWifiBroadcasts[api.siteID][broadcastID]
+						api.mu.Unlock()
+
+						var stored map[string]json.RawMessage
+						if err := json.Unmarshal(raw, &stored); err != nil {
+							return fmt.Errorf("unmarshal stored wifi broadcast: %w", err)
+						}
+						for _, key := range []string{
+							"mdnsProxyConfiguration",
+							"multicastFilteringPolicy",
+							"basicDataRateKbpsByFrequencyGHz",
+							"clientFilteringPolicy",
+							"blackoutScheduleConfiguration",
+							"hotspotConfiguration",
+							"mloEnabled",
+							"dtimPeriodByFrequencyGHzOverride",
+							"handoffSuggestionsConfiguration",
+						} {
+							if _, ok := stored[key]; !ok {
+								return fmt.Errorf("WiFi key %q was lost after Terraform update: %s", key, string(raw))
+							}
+						}
+						return nil
+					},
 				),
 			},
 		},

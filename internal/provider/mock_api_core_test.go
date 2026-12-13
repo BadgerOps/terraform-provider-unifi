@@ -49,7 +49,9 @@ type mockUniFiAPI struct {
 
 	sites                    map[string]client.Site
 	networks                 map[string]map[string]client.Network
+	rawNetworks              map[string]map[string]json.RawMessage
 	wifiBroadcasts           map[string]map[string]client.WifiBroadcast
+	rawWifiBroadcasts        map[string]map[string]json.RawMessage
 	firewallZones            map[string]map[string]client.FirewallZone
 	firewallPolicies         map[string]map[string]client.FirewallPolicy
 	firewallPolicyOrderings  map[string]map[string]client.FirewallPolicyOrdering
@@ -92,7 +94,9 @@ func newMockUniFiAPI(t *testing.T) *mockUniFiAPI {
 		nextID:                   1,
 		sites:                    make(map[string]client.Site),
 		networks:                 make(map[string]map[string]client.Network),
+		rawNetworks:              make(map[string]map[string]json.RawMessage),
 		wifiBroadcasts:           make(map[string]map[string]client.WifiBroadcast),
+		rawWifiBroadcasts:        make(map[string]map[string]json.RawMessage),
 		firewallZones:            make(map[string]map[string]client.FirewallZone),
 		firewallPolicies:         make(map[string]map[string]client.FirewallPolicy),
 		firewallPolicyOrderings:  make(map[string]map[string]client.FirewallPolicyOrdering),

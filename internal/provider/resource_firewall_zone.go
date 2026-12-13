@@ -160,9 +160,6 @@ func (r *firewallZoneResource) ImportState(ctx context.Context, request resource
 func (r *firewallZoneResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, firewallZone *client.FirewallZone) {
 	networkIDs, diagnostics := types.SetValueFrom(ctx, types.StringType, firewallZone.NetworkIDs)
 	diags.Append(diagnostics...)
-	if diags.HasError() {
-		return
-	}
 
 	model := firewallZoneResourceModel{
 		ID:         types.StringValue(firewallZone.ID),
@@ -171,5 +168,5 @@ func (r *firewallZoneResource) writeState(ctx context.Context, state *tfsdk.Stat
 		NetworkIDs: networkIDs,
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }

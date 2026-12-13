@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*switchStackDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*switchStackDataSource)(nil)
+	_ datasource.DataSource                     = (*switchStackDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*switchStackDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*switchStackDataSource)(nil)
 )
 
 type switchStackDataSource struct {
@@ -73,6 +74,12 @@ func (d *switchStackDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				ElementType: types.StringType,
 			},
 		},
+	}
+}
+
+func (d *switchStackDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

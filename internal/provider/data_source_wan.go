@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*wanDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*wanDataSource)(nil)
+	_ datasource.DataSource                     = (*wanDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*wanDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*wanDataSource)(nil)
 )
 
 type wanDataSource struct {
@@ -50,6 +51,12 @@ func (d *wanDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, re
 				Computed: true,
 			},
 		},
+	}
+}
+
+func (d *wanDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

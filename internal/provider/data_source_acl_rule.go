@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*aclRuleDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*aclRuleDataSource)(nil)
+	_ datasource.DataSource                     = (*aclRuleDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*aclRuleDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*aclRuleDataSource)(nil)
 )
 
 type aclRuleDataSource struct {
@@ -132,6 +133,12 @@ func (d *aclRuleDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			},
 			"index": schema.Int64Attribute{Computed: true},
 		},
+	}
+}
+
+func (d *aclRuleDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

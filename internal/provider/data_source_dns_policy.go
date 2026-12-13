@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*dnsPolicyDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*dnsPolicyDataSource)(nil)
+	_ datasource.DataSource                     = (*dnsPolicyDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*dnsPolicyDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*dnsPolicyDataSource)(nil)
 )
 
 type dnsPolicyDataSource struct {
@@ -78,6 +79,12 @@ func (d *dnsPolicyDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 			"ip_address":         schema.StringAttribute{Computed: true},
 			"ttl_seconds":        schema.Int64Attribute{Computed: true},
 		},
+	}
+}
+
+func (d *dnsPolicyDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "domain"),
 	}
 }
 

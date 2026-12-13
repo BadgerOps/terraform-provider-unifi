@@ -12,7 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource = (*dpiApplicationDataSource)(nil)
+	_ datasource.DataSource                     = (*dpiApplicationDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*dpiApplicationDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*dpiApplicationDataSource)(nil)
 )
 
 type dpiApplicationDataSource struct {
@@ -39,6 +41,12 @@ func (d *dpiApplicationDataSource) Schema(_ context.Context, _ datasource.Schema
 			"id":   schema.Int64Attribute{Optional: true, Computed: true},
 			"name": schema.StringAttribute{Optional: true, Computed: true},
 		},
+	}
+}
+
+func (d *dpiApplicationDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 
