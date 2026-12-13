@@ -339,6 +339,51 @@ func TestNetworkResourceValidateConfig(t *testing.T) {
 			t.Fatalf("unexpected diagnostics with unknown values: %v", diags)
 		}
 	})
+
+	t.Run("optional dhcp ip fields allow empty string while required host_ip_address rejects it", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		var schemaResp resource.SchemaResponse
+		r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+		if schemaResp.Diagnostics.HasError() {
+			t.Fatalf("Schema() diagnostics = %v", schemaResp.Diagnostics)
+		}
+
+		ipv4Attr, ok := schemaResp.Schema.Attributes["ipv4_configuration"].(rschema.SingleNestedAttribute)
+		if !ok {
+			t.Fatal("expected ipv4_configuration SingleNestedAttribute")
+		}
+		hostIPAttr, ok := ipv4Attr.Attributes["host_ip_address"].(rschema.StringAttribute)
+		if !ok {
+			t.Fatal("expected ipv4_configuration.host_ip_address StringAttribute")
+		}
+		for _, v := range hostIPAttr.Validators {
+			runStringValidator(t, v,
+				[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue("10.0.10.1")},
+				[]types.String{types.StringValue(""), types.StringValue("not-an-ip"), types.StringValue("2001:db8::1")},
+			)
+		}
+
+		dhcpAttr, ok := ipv4Attr.Attributes["dhcp_configuration"].(rschema.SingleNestedAttribute)
+		if !ok {
+			t.Fatal("expected ipv4_configuration.dhcp_configuration SingleNestedAttribute")
+		}
+		for _, field := range []string{"start_ip_address", "end_ip_address", "gateway_ip_address_override"} {
+			strAttr, ok := dhcpAttr.Attributes[field].(rschema.StringAttribute)
+			if !ok {
+				t.Fatalf("expected dhcp_configuration.%s StringAttribute", field)
+			}
+			if len(strAttr.Validators) == 0 {
+				t.Fatalf("expected validators on dhcp_configuration.%s", field)
+			}
+			for _, v := range strAttr.Validators {
+				runStringValidator(t, v,
+					[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue(""), types.StringValue("10.0.10.1")},
+					[]types.String{types.StringValue("not-an-ip"), types.StringValue("2001:db8::1"), types.StringValue("::ffff:10.0.10.1")},
+				)
+			}
+		}
+	})
 }
 
 func TestACLRuleResourceValidateConfig(t *testing.T) {

@@ -200,11 +200,11 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 							},
 							"start_ip_address": schema.StringAttribute{
 								Optional:   true,
-								Validators: []validator.String{ipv4AddressValidator{}},
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"end_ip_address": schema.StringAttribute{
 								Optional:   true,
-								Validators: []validator.String{ipv4AddressValidator{}},
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"dhcp_server_ip_addresses": schema.SetAttribute{
 								Optional:    true,
@@ -222,7 +222,7 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 							},
 							"gateway_ip_address_override": schema.StringAttribute{
 								Optional:   true,
-								Validators: []validator.String{ipv4AddressValidator{}},
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"domain_name": schema.StringAttribute{
 								Optional: true,
