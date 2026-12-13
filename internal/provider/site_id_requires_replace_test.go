@@ -32,6 +32,7 @@ var resourceIdentityAttributes = map[string][]string{
 	"unifi_setting_ntp":               {"site_id"},
 	"unifi_wan_sla":                   {"site_id"},
 	"unifi_setting_snmp":              {"site_id"},
+	"unifi_setting_switch":            {"site_id"},
 	"unifi_setting_device_management": {"site_id"},
 	"unifi_device_port_override":      {"site_id", "device_mac", "port_idx"},
 	"unifi_device_management_network": {"site_id", "device_mac"},
