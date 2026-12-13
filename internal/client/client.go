@@ -32,9 +32,18 @@ type Config struct {
 	// self-signed certificate, which names unifi.local, not the address used.
 	TLSCertificateSHA256 string
 	UserAgent            string
-	// RequestTimeout bounds each HTTP request to the controller. Zero selects
-	// DefaultRequestTimeout.
+	// RequestTimeout bounds each HTTP request attempt to the controller. Zero
+	// selects DefaultRequestTimeout.
 	RequestTimeout time.Duration
+	// MaxRetries is the maximum number of retry attempts after an initial
+	// transient failure. Nil selects DefaultMaxRetries; zero disables retries.
+	MaxRetries *int
+	// RetryMinWait is the initial backoff ceiling for exponential backoff with
+	// full jitter. Zero selects DefaultRetryMinWait.
+	RetryMinWait time.Duration
+	// RetryMaxWait caps both exponential backoff and Retry-After delays. Zero
+	// selects DefaultRetryMaxWait.
+	RetryMaxWait time.Duration
 }
 
 type Client struct {
@@ -81,6 +90,30 @@ func New(config Config) (*Client, error) {
 	if config.RequestTimeout < 0 {
 		return nil, fmt.Errorf("request_timeout_seconds must not be negative")
 	}
+	maxRetries := DefaultMaxRetries
+	if config.MaxRetries != nil {
+		if *config.MaxRetries < 0 {
+			return nil, fmt.Errorf("max_retries must not be negative")
+		}
+		maxRetries = *config.MaxRetries
+	}
+	if config.RetryMinWait < 0 {
+		return nil, fmt.Errorf("retry_min_wait_seconds must not be negative")
+	}
+	if config.RetryMaxWait < 0 {
+		return nil, fmt.Errorf("retry_max_wait_seconds must not be negative")
+	}
+	retryMinWait := config.RetryMinWait
+	if retryMinWait == 0 {
+		retryMinWait = DefaultRetryMinWait
+	}
+	retryMaxWait := config.RetryMaxWait
+	if retryMaxWait == 0 {
+		retryMaxWait = DefaultRetryMaxWait
+	}
+	if retryMinWait > retryMaxWait {
+		return nil, fmt.Errorf("retry_min_wait_seconds must not exceed retry_max_wait_seconds")
+	}
 
 	integrationBaseURL, err := normalizeBaseURL(config.BaseURL)
 	if err != nil {
@@ -115,9 +148,15 @@ func New(config Config) (*Client, error) {
 		requestTimeout = DefaultRequestTimeout
 	}
 
+	retryTransport := newRetryRoundTripper(transport, retryConfig{
+		maxRetries:     maxRetries,
+		minWait:        retryMinWait,
+		maxWait:        retryMaxWait,
+		attemptTimeout: requestTimeout,
+	})
+
 	httpClient := &http.Client{
-		Timeout:       requestTimeout,
-		Transport:     transport,
+		Transport:     retryTransport,
 		CheckRedirect: checkRedirectPolicy(pin != ""),
 	}
 
