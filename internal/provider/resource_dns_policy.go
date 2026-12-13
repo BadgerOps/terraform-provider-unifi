@@ -20,6 +20,7 @@ import (
 var (
 	_ resource.Resource                   = (*dnsPolicyResource)(nil)
 	_ resource.ResourceWithConfigure      = (*dnsPolicyResource)(nil)
+	_ resource.ResourceWithIdentity       = (*dnsPolicyResource)(nil)
 	_ resource.ResourceWithImportState    = (*dnsPolicyResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*dnsPolicyResource)(nil)
 )
@@ -153,6 +154,10 @@ func (r *dnsPolicyResource) ValidateConfig(ctx context.Context, request resource
 	validateDNSPolicyModel(config, &response.Diagnostics)
 }
 
+func (r *dnsPolicyResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("DNS policy UUID.")
+}
+
 func (r *dnsPolicyResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan dnsPolicyResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
@@ -174,6 +179,7 @@ func (r *dnsPolicyResource) Create(ctx context.Context, request resource.CreateR
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *dnsPolicyResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -187,6 +193,7 @@ func (r *dnsPolicyResource) Read(ctx context.Context, request resource.ReadReque
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read DNS policy", err.Error())
@@ -194,6 +201,7 @@ func (r *dnsPolicyResource) Read(ctx context.Context, request resource.ReadReque
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, dnsPolicy)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), dnsPolicy.ID)
 }
 
 func (r *dnsPolicyResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -219,6 +227,7 @@ func (r *dnsPolicyResource) Update(ctx context.Context, request resource.UpdateR
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *dnsPolicyResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -354,7 +363,12 @@ func validateDNSRecordFields(model dnsPolicyResourceModel, typeValue string, req
 }
 
 func (r *dnsPolicyResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, dnsPolicy *client.DNSPolicy) {
-	model := dnsPolicyResourceModel{
+	model := buildDNSPolicyStateModel(siteID, dnsPolicy)
+	setStateIfNoError(ctx, state, diags, &model)
+}
+
+func buildDNSPolicyStateModel(siteID types.String, dnsPolicy *client.DNSPolicy) dnsPolicyResourceModel {
+	return dnsPolicyResourceModel{
 		ID:               types.StringValue(dnsPolicy.ID),
 		SiteID:           siteID,
 		Type:             types.StringValue(dnsPolicy.Type),
@@ -374,6 +388,4 @@ func (r *dnsPolicyResource) writeState(ctx context.Context, state *tfsdk.State, 
 		IPAddress:        nullableString(dnsPolicy.IPAddress),
 		TTLSeconds:       nullableInt64(dnsPolicy.TTLSeconds),
 	}
-
-	setStateIfNoError(ctx, state, diags, &model)
 }

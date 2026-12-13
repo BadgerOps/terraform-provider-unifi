@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
@@ -15,7 +16,10 @@ import (
 	"github.com/badgerops/terraform-provider-unifi/internal/client"
 )
 
-var _ provider.Provider = (*unifiProvider)(nil)
+var (
+	_ provider.Provider                  = (*unifiProvider)(nil)
+	_ provider.ProviderWithListResources = (*unifiProvider)(nil)
+)
 
 type unifiProvider struct {
 	version string
@@ -193,31 +197,55 @@ func (p *unifiProvider) Configure(ctx context.Context, request provider.Configur
 	providerData := &providerData{client: apiClient}
 	response.DataSourceData = providerData
 	response.ResourceData = providerData
+	response.ListResourceData = providerData
 }
 
 func (p *unifiProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewSiteDataSource,
+		NewSitesDataSource,
 		NewPortForwardDataSource,
+		NewPortForwardsDataSource,
 		NewDeviceDataSource,
+		NewDevicesDataSource,
 		NewNetworkDataSource,
+		NewNetworksDataSource,
 		NewWifiBroadcastDataSource,
+		NewWifiBroadcastsDataSource,
 		NewFirewallZoneDataSource,
+		NewFirewallZonesDataSource,
 		NewFirewallPolicyDataSource,
+		NewFirewallPoliciesDataSource,
 		NewTrafficMatchingListDataSource,
+		NewTrafficMatchingListsDataSource,
 		NewDNSPolicyDataSource,
+		NewDNSPoliciesDataSource,
 		NewACLRuleDataSource,
+		NewACLRulesDataSource,
+		NewDHCPReservationsDataSource,
+		NewWANSLAsDataSource,
 		NewVPNServerDataSource,
+		NewVPNServersDataSource,
 		NewSiteToSiteVPNTunnelDataSource,
+		NewSiteToSiteVPNTunnelsDataSource,
 		NewDPIApplicationDataSource,
+		NewDPIApplicationsDataSource,
 		NewDPIApplicationCategoryDataSource,
+		NewDPIApplicationCategoriesDataSource,
 		NewCountryDataSource,
+		NewCountriesDataSource,
 		NewRadiusProfileDataSource,
+		NewRadiusProfilesDataSource,
 		NewDeviceTagDataSource,
+		NewDeviceTagsDataSource,
 		NewWANDataSource,
+		NewWANsDataSource,
 		NewSwitchStackDataSource,
+		NewSwitchStacksDataSource,
 		NewMcLagDomainDataSource,
+		NewMcLagDomainsDataSource,
 		NewLagDataSource,
+		NewLagsDataSource,
 	}
 }
 
@@ -242,5 +270,20 @@ func (p *unifiProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewDNSPolicyResource,
 		NewACLRuleResource,
 		NewACLRuleOrderingResource,
+	}
+}
+
+func (p *unifiProvider) ListResources(_ context.Context) []func() list.ListResource {
+	return []func() list.ListResource{
+		NewNetworkListResource,
+		NewWifiBroadcastListResource,
+		NewFirewallZoneListResource,
+		NewFirewallPolicyListResource,
+		NewTrafficMatchingListListResource,
+		NewDNSPolicyListResource,
+		NewACLRuleListResource,
+		NewDHCPReservationListResource,
+		NewPortForwardListResource,
+		NewWANSLAListResource,
 	}
 }

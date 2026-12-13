@@ -22,6 +22,7 @@ import (
 var (
 	_ resource.Resource                   = (*firewallPolicyResource)(nil)
 	_ resource.ResourceWithConfigure      = (*firewallPolicyResource)(nil)
+	_ resource.ResourceWithIdentity       = (*firewallPolicyResource)(nil)
 	_ resource.ResourceWithImportState    = (*firewallPolicyResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*firewallPolicyResource)(nil)
 )
@@ -316,6 +317,10 @@ func firewallPolicyEndpointTypeDescription(side string) string {
 	return "Supported values: `PORT`, `NETWORK`, `IP_ADDRESS`, `IPV6_IID`, `REGION`, `VPN_SERVER`, `SITE_TO_SITE_VPN_TUNNEL`, `DOMAIN`, `APPLICATION`, `APPLICATION_CATEGORY`."
 }
 
+func (r *firewallPolicyResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("Firewall policy UUID.")
+}
+
 func (r *firewallPolicyResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
 	r.providerData = configureResource(request, response)
 }
@@ -354,6 +359,7 @@ func (r *firewallPolicyResource) Create(ctx context.Context, request resource.Cr
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *firewallPolicyResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -367,6 +373,7 @@ func (r *firewallPolicyResource) Read(ctx context.Context, request resource.Read
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read firewall policy", err.Error())
@@ -374,6 +381,7 @@ func (r *firewallPolicyResource) Read(ctx context.Context, request resource.Read
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, firewallPolicy)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), firewallPolicy.ID)
 }
 
 func (r *firewallPolicyResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -402,6 +410,7 @@ func (r *firewallPolicyResource) Update(ctx context.Context, request resource.Up
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *firewallPolicyResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {

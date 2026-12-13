@@ -23,6 +23,7 @@ import (
 var (
 	_ resource.Resource                   = (*networkResource)(nil)
 	_ resource.ResourceWithConfigure      = (*networkResource)(nil)
+	_ resource.ResourceWithIdentity       = (*networkResource)(nil)
 	_ resource.ResourceWithImportState    = (*networkResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*networkResource)(nil)
 )
@@ -239,6 +240,10 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 	}
 }
 
+func (r *networkResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("Network UUID.")
+}
+
 func (r *networkResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
 	r.providerData = configureResource(request, response)
 }
@@ -277,6 +282,7 @@ func (r *networkResource) Create(ctx context.Context, request resource.CreateReq
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *networkResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -290,6 +296,7 @@ func (r *networkResource) Read(ctx context.Context, request resource.ReadRequest
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read network", err.Error())
@@ -297,6 +304,7 @@ func (r *networkResource) Read(ctx context.Context, request resource.ReadRequest
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, network)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), network.ID)
 }
 
 func (r *networkResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -325,6 +333,7 @@ func (r *networkResource) Update(ctx context.Context, request resource.UpdateReq
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *networkResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -586,20 +595,27 @@ func flattenNetworkDHCPGuarding(ctx context.Context, guarding *client.DHCPGuardi
 }
 
 func (r *networkResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, network *client.Network) {
+	model, diagnostics := buildNetworkStateModel(ctx, siteID, network)
+	diags.Append(diagnostics...)
+	setStateIfNoError(ctx, state, diags, &model)
+}
+
+func buildNetworkStateModel(ctx context.Context, siteID types.String, network *client.Network) (networkResourceModel, diag.Diagnostics) {
+	var diagnostics diag.Diagnostics
 	dhcpGuarding, guardingDiagnostics := flattenNetworkDHCPGuarding(ctx, network.DHCPGuarding)
-	diags.Append(guardingDiagnostics...)
-	if diags.HasError() {
-		return
+	diagnostics.Append(guardingDiagnostics...)
+	if diagnostics.HasError() {
+		return networkResourceModel{}, diagnostics
 	}
 
 	ipv4Configuration := types.ObjectNull(networkIPv4ConfigurationAttrTypes())
 	if network.IPv4Configuration != nil {
-		value, diagnostics := flattenNetworkIPv4Configuration(ctx, network.IPv4Configuration)
-		diags.Append(diagnostics...)
+		value, ipv4Diagnostics := flattenNetworkIPv4Configuration(ctx, network.IPv4Configuration)
+		diagnostics.Append(ipv4Diagnostics...)
 		ipv4Configuration = value
 	}
 
-	model := networkResourceModel{
+	return networkResourceModel{
 		ID:                    types.StringValue(network.ID),
 		SiteID:                siteID,
 		Management:            types.StringValue(network.Management),
@@ -615,9 +631,7 @@ func (r *networkResource) writeState(ctx context.Context, state *tfsdk.State, di
 		DHCPGuarding:          dhcpGuarding,
 		IPv4Configuration:     ipv4Configuration,
 		Default:               types.BoolValue(network.Default),
-	}
-
-	setStateIfNoError(ctx, state, diags, &model)
+	}, diagnostics
 }
 
 func flattenNetworkIPv4Configuration(ctx context.Context, ipv4Configuration *client.IPv4Configuration) (types.Object, diag.Diagnostics) {

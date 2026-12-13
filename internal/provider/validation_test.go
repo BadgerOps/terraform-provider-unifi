@@ -821,8 +821,9 @@ func sampleSelectorValue(attrType tftypes.Type) tftypes.Value {
 // dataSourceSelectorAttributes classifies every data source registered in
 // unifiProvider.DataSources by its mutually exclusive lookup selector attributes.
 // A nil slice marks data sources that use a single Required lookup key (such as
-// unifi_lag). Every data source must be listed here so future additions cannot
-// silently omit plan-time selector validation.
+// unifi_lag) or plural list data sources with optional client-side filters.
+// Every data source must be listed here so future additions cannot silently omit
+// plan-time selector validation.
 var dataSourceSelectorAttributes = map[string][]string{
 	"unifi_site":                     {"id", "name", "internal_reference"},
 	"unifi_port_forward":             {"id", "name"},
@@ -845,6 +846,30 @@ var dataSourceSelectorAttributes = map[string][]string{
 	"unifi_switch_stack":             {"id", "name"},
 	"unifi_mc_lag_domain":            {"id", "name"},
 	"unifi_lag":                      nil,
+	// Plural data sources use optional client-side filters rather than mutually exclusive selectors.
+	"unifi_sites":                      nil,
+	"unifi_devices":                    nil,
+	"unifi_networks":                   nil,
+	"unifi_wifi_broadcasts":            nil,
+	"unifi_firewall_zones":             nil,
+	"unifi_firewall_policies":          nil,
+	"unifi_traffic_matching_lists":     nil,
+	"unifi_dns_policies":               nil,
+	"unifi_acl_rules":                  nil,
+	"unifi_dhcp_reservations":          nil,
+	"unifi_port_forwards":              nil,
+	"unifi_wan_slas":                   nil,
+	"unifi_radius_profiles":            nil,
+	"unifi_device_tags":                nil,
+	"unifi_vpn_servers":                nil,
+	"unifi_site_to_site_vpn_tunnels":   nil,
+	"unifi_dpi_applications":           nil,
+	"unifi_dpi_application_categories": nil,
+	"unifi_countries":                  nil,
+	"unifi_wans":                       nil,
+	"unifi_switch_stacks":              nil,
+	"unifi_mc_lag_domains":             nil,
+	"unifi_lags":                       nil,
 }
 
 type coreResourceValidationExpectation struct {
