@@ -884,9 +884,5 @@ func expandFirewallPolicySchedule(ctx context.Context, value types.Object, diags
 func (r *firewallPolicyResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, firewallPolicy *client.FirewallPolicy) {
 	model, diagnostics := buildFirewallPolicyStateModel(ctx, siteID, firewallPolicy)
 	diags.Append(diagnostics...)
-	if diags.HasError() {
-		return
-	}
-
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }

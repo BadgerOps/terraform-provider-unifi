@@ -273,7 +273,7 @@ func (r *ipsSuppressionResource) apply(ctx context.Context, planned tfsdk.Plan, 
 		return
 	}
 	model := flattenIPSSuppression(plan.SiteID, setting)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func (r *ipsSuppressionResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -292,7 +292,7 @@ func (r *ipsSuppressionResource) Read(ctx context.Context, req resource.ReadRequ
 		return
 	}
 	model := flattenIPSSuppression(state.SiteID, setting)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves the controller's suppressions in place: the setting is a

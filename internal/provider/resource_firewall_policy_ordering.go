@@ -180,18 +180,14 @@ func (r *firewallPolicyOrderingResource) writeState(ctx context.Context, state *
 	diags.Append(valueDiags...)
 	afterIDs, valueDiags := stringListValue(ctx, ordering.OrderedFirewallPolicyIDs.AfterSystemDefined)
 	diags.Append(valueDiags...)
-	if diags.HasError() {
-		return
-	}
-
-	diags.Append(state.Set(ctx, &firewallPolicyOrderingResourceModel{
+	setStateIfNoError(ctx, state, diags, &firewallPolicyOrderingResourceModel{
 		ID:                           types.StringValue(firewallPolicyOrderingResourceID(siteID, sourceZoneID, destinationZoneID)),
 		SiteID:                       types.StringValue(siteID),
 		SourceZoneID:                 types.StringValue(sourceZoneID),
 		DestinationZoneID:            types.StringValue(destinationZoneID),
 		BeforeSystemDefinedPolicyIDs: beforeIDs,
 		AfterSystemDefinedPolicyIDs:  afterIDs,
-	})...)
+	})
 }
 
 func parseFirewallPolicyOrderingImportID(raw string) (string, string, string, error) {

@@ -198,7 +198,7 @@ func (r *wanSLAResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 	model := flattenWANSLA(plan.SiteID, created, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -217,7 +217,7 @@ func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 	model := flattenWANSLA(state.SiteID, sla, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 func (r *wanSLAResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -238,7 +238,7 @@ func (r *wanSLAResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	model := flattenWANSLA(plan.SiteID, updated, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 func (r *wanSLAResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -611,7 +611,7 @@ func (r *networkResource) writeState(ctx context.Context, state *tfsdk.State, di
 		Default:               types.BoolValue(network.Default),
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func flattenNetworkIPv4Configuration(ctx context.Context, ipv4Configuration *client.IPv4Configuration) (types.Object, diag.Diagnostics) {

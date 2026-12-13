@@ -137,7 +137,7 @@ func (r *devicePortOverrideResource) apply(ctx context.Context, planned tfsdk.Pl
 	}
 	model, d := flattenDevicePortOverride(siteID, plan.DeviceMAC.ValueString(), stored, legacyIDs)
 	diags.Append(d...)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func (r *devicePortOverrideResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -164,7 +164,7 @@ func (r *devicePortOverrideResource) Read(ctx context.Context, req resource.Read
 	}
 	model, d := flattenDevicePortOverride(siteID, mac, stored, legacyIDs)
 	resp.Diagnostics.Append(d...)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves the port as it is: removing the override resets the port to

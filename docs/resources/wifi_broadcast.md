@@ -12,6 +12,8 @@ Manage a UniFi WiFi broadcast. Updates read the existing controller broadcast be
 
 ## Example Usage
 
+### WPA2/WPA3 Personal (Standard)
+
 ```terraform
 # Manage a WiFi broadcast backed by a specific UniFi network.
 data "unifi_site" "main" {
@@ -60,6 +62,7 @@ resource "unifi_wifi_broadcast" "staff" {
     type                      = "WPA2_WPA3_PERSONAL"
     passphrase                = "replace-with-strong-passphrase"
     pmf_mode                  = "OPTIONAL"
+    fast_roaming_enabled      = false
     wpa3_fast_roaming_enabled = false
 
     sae_configuration = {
@@ -71,6 +74,169 @@ resource "unifi_wifi_broadcast" "staff" {
   dns_assistance_configuration = {
     mode    = "MANUAL"
     servers = ["1.1.1.1", "1.0.0.1"]
+  }
+}
+```
+
+### WPA2 Personal with PPSK (Private Pre-Shared Keys)
+
+```terraform
+variable "iot_local_psk" {
+  type      = string
+  sensitive = true
+}
+
+variable "iot_internet_psk" {
+  type      = string
+  sensitive = true
+}
+
+resource "unifi_wifi_broadcast" "iot_ppsk" {
+  site_id                                 = data.unifi_site.main.id
+  type                                    = "STANDARD"
+  name                                    = "iot-ppsk"
+  enabled                                 = true
+  client_isolation_enabled                = true
+  hide_name                               = false
+  uapsd_enabled                           = true
+  multicast_to_unicast_conversion_enabled = false
+  broadcasting_frequencies_ghz            = [2.4, 5]
+  advertise_device_name                   = false
+  arp_proxy_enabled                       = false
+  band_steering_enabled                   = true
+  bss_transition_enabled                  = true
+
+  # The controller forbids a broadcast-level network alongside preshared keys,
+  # because each key carries its own.
+
+  security_configuration = {
+    type                 = "WPA2_PERSONAL"
+    fast_roaming_enabled = true
+    preshared_keys = [
+      {
+        passphrase = var.iot_local_psk
+        network    = { type = "SPECIFIC", network_id = unifi_network.trusted.id }
+      },
+      {
+        passphrase = var.iot_internet_psk
+        network    = { type = "NATIVE" }
+      }
+    ]
+  }
+}
+```
+
+### WPA2 Enterprise
+
+```terraform
+data "unifi_radius_profile" "wpa2_enterprise" {
+  site_id = data.unifi_site.main.id
+  name    = "Corporate RADIUS"
+}
+
+resource "unifi_wifi_broadcast" "wpa2_enterprise" {
+  site_id                                 = data.unifi_site.main.id
+  type                                    = "STANDARD"
+  name                                    = "staff-wpa2-enterprise"
+  enabled                                 = true
+  client_isolation_enabled                = false
+  hide_name                               = false
+  uapsd_enabled                           = true
+  multicast_to_unicast_conversion_enabled = false
+  broadcasting_frequencies_ghz            = [2.4, 5]
+  advertise_device_name                   = false
+  arp_proxy_enabled                       = false
+  band_steering_enabled                   = true
+  bss_transition_enabled                  = true
+
+  network = { type = "NATIVE" }
+
+  security_configuration = {
+    type = "WPA2_ENTERPRISE"
+    radius_configuration = {
+      profile_id = data.unifi_radius_profile.wpa2_enterprise.id
+      nas_id     = { type = "DERIVED", source = "DEVICE_NAME" }
+    }
+    coa_enabled          = true
+    fast_roaming_enabled = true
+    pmf_mode             = "OPTIONAL"
+  }
+}
+```
+
+### WPA2/WPA3 Enterprise
+
+```terraform
+data "unifi_radius_profile" "mixed_enterprise" {
+  site_id = data.unifi_site.main.id
+  name    = "Corporate RADIUS"
+}
+
+resource "unifi_wifi_broadcast" "mixed_enterprise" {
+  site_id                                 = data.unifi_site.main.id
+  type                                    = "STANDARD"
+  name                                    = "staff-mixed-enterprise"
+  enabled                                 = true
+  client_isolation_enabled                = false
+  hide_name                               = false
+  uapsd_enabled                           = true
+  multicast_to_unicast_conversion_enabled = false
+  broadcasting_frequencies_ghz            = [5, 6]
+  advertise_device_name                   = false
+  arp_proxy_enabled                       = false
+  band_steering_enabled                   = true
+  bss_transition_enabled                  = true
+
+  network = { type = "NATIVE" }
+
+  security_configuration = {
+    type = "WPA2_WPA3_ENTERPRISE"
+    radius_configuration = {
+      profile_id = data.unifi_radius_profile.mixed_enterprise.id
+      nas_id     = { type = "USER_DEFINED", value = "staff-wifi" }
+    }
+    coa_enabled               = true
+    pmf_mode                  = "OPTIONAL"
+    fast_roaming_enabled      = true
+    wpa3_fast_roaming_enabled = true
+  }
+}
+```
+
+### WPA3 Enterprise
+
+```terraform
+data "unifi_radius_profile" "wpa3_enterprise" {
+  site_id = data.unifi_site.main.id
+  name    = "Corporate RADIUS"
+}
+
+resource "unifi_wifi_broadcast" "wpa3_enterprise" {
+  site_id                                 = data.unifi_site.main.id
+  type                                    = "STANDARD"
+  name                                    = "staff-wpa3-enterprise"
+  enabled                                 = true
+  client_isolation_enabled                = false
+  hide_name                               = false
+  uapsd_enabled                           = true
+  multicast_to_unicast_conversion_enabled = false
+  broadcasting_frequencies_ghz            = [5, 6]
+  advertise_device_name                   = false
+  arp_proxy_enabled                       = false
+  band_steering_enabled                   = true
+  bss_transition_enabled                  = true
+
+  network = { type = "NATIVE" }
+
+  security_configuration = {
+    type = "WPA3_ENTERPRISE"
+    radius_configuration = {
+      profile_id = data.unifi_radius_profile.wpa3_enterprise.id
+      nas_id     = { type = "DERIVED", source = "BSSID" }
+    }
+    coa_enabled          = true
+    security_mode        = "DEFAULT"
+    fast_roaming_enabled = true
   }
 }
 ```

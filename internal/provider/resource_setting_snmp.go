@@ -70,7 +70,7 @@ func (r *snmpResource) apply(ctx context.Context, planned tfsdk.Plan, state *tfs
 		return
 	}
 	model := flattenSNMP(plan.SiteID, setting, diags)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func (r *snmpResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -88,7 +88,7 @@ func (r *snmpResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		return
 	}
 	model := flattenSNMP(state.SiteID, setting, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves SNMP as it is: the setting can't be removed.
