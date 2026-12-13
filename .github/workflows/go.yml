@@ -21,12 +21,14 @@ concurrency:
 
 # Jobs below run on a self-hosted runner when the repository variable
 # LINUX_RUNNER holds a JSON label list (e.g. ["self-hosted","linux","x64"]),
-# but only for pushes and same-repository pull requests: fork pull requests and
-# release validation (workflow_call from release.yml) always use GitHub-hosted
-# runners. Delete the variable to send everything back to ubuntu-latest.
+# but only for pushes to master and pull requests the repository owner opened
+# from a branch in this repository. Fork pull requests, pull requests opened by
+# bots or other collaborators, and release validation (workflow_call from
+# release.yml) always use GitHub-hosted runners. Delete the variable to send
+# everything back to ubuntu-latest.
 jobs:
   test:
-    runs-on: ${{ vars.LINUX_RUNNER != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.LINUX_RUNNER) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.LINUX_RUNNER != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner)) && fromJSON(vars.LINUX_RUNNER) || 'ubuntu-latest' }}
     timeout-minutes: 20
 
     steps:
@@ -58,7 +60,7 @@ jobs:
         run: TF_ACC_TERRAFORM_PATH="$(command -v terraform)" make check
 
   test-list-resources:
-    runs-on: ${{ vars.LINUX_RUNNER != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.LINUX_RUNNER) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.LINUX_RUNNER != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner)) && fromJSON(vars.LINUX_RUNNER) || 'ubuntu-latest' }}
     timeout-minutes: 15
 
     steps:
@@ -87,7 +89,7 @@ jobs:
         run: TF_ACC_TERRAFORM_PATH="$(command -v terraform)" go test -count=1 -v -run 'TestAcc(ListResources|IdentityImport)' ./internal/provider
 
   lint:
-    runs-on: ${{ vars.LINUX_RUNNER != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON(vars.LINUX_RUNNER) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.LINUX_RUNNER != '' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == github.repository_owner)) && fromJSON(vars.LINUX_RUNNER) || 'ubuntu-latest' }}
     timeout-minutes: 10
 
     steps:
