@@ -3,7 +3,7 @@ SHELL := /usr/bin/env bash
 DOCS_TRACKED_PATHS := docs templates examples/README.md examples/provider examples/resources examples/data-sources
 CLIENT_COVERAGE_FLOOR ?= 85.0
 
-.PHONY: fmt check actionlint shellcheck govulncheck go-mod-tidy-check gofmt-check terraform-fmt terraform-fmt-check vet test test-unit client-coverage-check build lint tflint openapi-generate openapi-generated-check openapi-check-upstream docs-generate docs-check testacc release-artifacts sign-release-artifacts sync-version check-version-drift
+.PHONY: fmt check actionlint shellcheck govulncheck go-mod-tidy-check gofmt-check terraform-fmt terraform-fmt-check vet test test-unit client-coverage-check build lint tflint validate-examples openapi-generate openapi-generated-check openapi-check-upstream docs-generate docs-check testacc release-artifacts sign-release-artifacts sync-version check-version-drift
 
 fmt:
 	go fmt ./...
@@ -66,6 +66,9 @@ lint:
 
 tflint:
 	tflint --chdir=examples/basic-site
+
+validate-examples:
+	./scripts/validate-examples.sh
 
 openapi-generate:
 	./scripts/generate-openapi.sh

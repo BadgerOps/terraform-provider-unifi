@@ -92,15 +92,11 @@ jobs:
         if: matrix.terraform-version == '1.5.7'
         run: make tflint
 
-      - name: Terraform init example
+      - name: Validate all examples
         env:
           TF_CLI_CONFIG_FILE: ${{ runner.temp }}/terraformrc
-        run: terraform -chdir=examples/basic-site init -backend=false
-
-      - name: Terraform validate example
-        env:
-          TF_CLI_CONFIG_FILE: ${{ runner.temp }}/terraformrc
-        run: terraform -chdir=examples/basic-site validate
+          PROVIDER_VERSION: ${{ steps.changelog.outputs.version }}
+        run: ./scripts/validate-examples.sh
 
   # The master ruleset requires a check named `validate`; the matrix jobs
   # report as `validate (<version>)`, so this job reports their combined result.
