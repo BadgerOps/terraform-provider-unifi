@@ -124,6 +124,7 @@ func (r *dhcpReservationResource) Read(ctx context.Context, request resource.Rea
 	if err != nil {
 		if client.IsMissingClient(err) {
 			response.State.RemoveResource(ctx)
+			setDHCPReservationIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.MACAddress.ValueString())
 			return
 		}
 

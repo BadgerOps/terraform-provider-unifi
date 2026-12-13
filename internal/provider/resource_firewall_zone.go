@@ -111,6 +111,7 @@ func (r *firewallZoneResource) Read(ctx context.Context, request resource.ReadRe
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read firewall zone", err.Error())

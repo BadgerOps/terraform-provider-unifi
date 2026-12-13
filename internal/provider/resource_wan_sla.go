@@ -216,6 +216,7 @@ func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, res
 	sla, err := r.providerData.client.GetWANSLA(ctx, state.SiteID.ValueString(), state.ID.ValueString())
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
+		setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 		return
 	}
 	if err != nil {

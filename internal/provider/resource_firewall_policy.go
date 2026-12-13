@@ -373,6 +373,7 @@ func (r *firewallPolicyResource) Read(ctx context.Context, request resource.Read
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read firewall policy", err.Error())

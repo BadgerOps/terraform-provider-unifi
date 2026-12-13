@@ -484,6 +484,7 @@ func (r *wifiBroadcastResource) Read(ctx context.Context, request resource.ReadR
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read WiFi broadcast", err.Error())

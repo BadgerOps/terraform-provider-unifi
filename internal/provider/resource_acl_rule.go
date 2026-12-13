@@ -282,6 +282,7 @@ func (r *aclRuleResource) Read(ctx context.Context, request resource.ReadRequest
 	if err != nil {
 		if client.IsNotFound(err) {
 			response.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		response.Diagnostics.AddError("Unable to read ACL rule", err.Error())

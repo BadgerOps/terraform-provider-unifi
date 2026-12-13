@@ -185,6 +185,7 @@ func (r *portForwardResource) Read(ctx context.Context, req resource.ReadRequest
 	if err != nil {
 		if client.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
+			setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, state.SiteID.ValueString(), state.ID.ValueString())
 			return
 		}
 		resp.Diagnostics.AddError("Unable to read port forward", err.Error())
