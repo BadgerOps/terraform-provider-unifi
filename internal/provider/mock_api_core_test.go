@@ -80,6 +80,8 @@ type mockUniFiAPI struct {
 	siteSettingsBroken       bool
 	legacyDevices            []map[string]any
 	legacyNetworkconfs       []map[string]any
+	networkconfWrites        int
+	networkconfWriteFailure  bool
 	devicePuts               int
 	wanSLAs                  []map[string]any
 	wanSLAWrites             int

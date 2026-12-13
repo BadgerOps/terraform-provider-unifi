@@ -27,6 +27,7 @@ var resourceIdentityAttributes = map[string][]string{
 	"unifi_firewall_policy_ordering":  {"site_id", "source_zone_id", "destination_zone_id"},
 	"unifi_dhcp_reservation":          {"site_id", "mac_address"},
 	"unifi_port_forward":              {"site_id"},
+	"unifi_wireguard_server":          {"site_id"},
 	"unifi_setting_ips_suppression":   {"site_id"},
 	"unifi_setting_remote_syslog":     {"site_id"},
 	"unifi_setting_ntp":               {"site_id"},

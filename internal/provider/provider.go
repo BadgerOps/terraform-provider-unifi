@@ -258,6 +258,7 @@ func (p *unifiProvider) Resources(_ context.Context) []func() resource.Resource 
 		NewFirewallPolicyOrderingResource,
 		NewDHCPReservationResource,
 		NewPortForwardResource,
+		NewWireGuardServerResource,
 		NewIPSSuppressionResource,
 		NewRemoteSyslogResource,
 		NewNTPResource,
