@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*siteDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*siteDataSource)(nil)
+	_ datasource.DataSource                     = (*siteDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*siteDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*siteDataSource)(nil)
 )
 
 type siteDataSource struct {
@@ -54,6 +55,12 @@ func (d *siteDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, r
 				MarkdownDescription: "Legacy internal site reference used by older APIs.",
 			},
 		},
+	}
+}
+
+func (d *siteDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name", "internal_reference"),
 	}
 }
 

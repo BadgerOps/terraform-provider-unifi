@@ -143,7 +143,8 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Required: true,
 			},
 			"vlan_id": schema.Int64Attribute{
-				Required: true,
+				Required:   true,
+				Validators: []validator.Int64{int64Between{min: 1, max: 4094}},
 			},
 			"isolation_enabled": schema.BoolAttribute{
 				Optional: true,
@@ -179,10 +180,12 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 						Required: true,
 					},
 					"host_ip_address": schema.StringAttribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.String{ipv4AddressValidator{}},
 					},
 					"prefix_length": schema.Int64Attribute{
-						Required: true,
+						Required:   true,
+						Validators: []validator.Int64{int64Between{min: 1, max: 32}},
 					},
 					"additional_host_ip_subnets": schema.SetAttribute{
 						Optional:    true,
@@ -196,10 +199,12 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 								Validators: []validator.String{networkDHCPModes},
 							},
 							"start_ip_address": schema.StringAttribute{
-								Optional: true,
+								Optional:   true,
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"end_ip_address": schema.StringAttribute{
-								Optional: true,
+								Optional:   true,
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"dhcp_server_ip_addresses": schema.SetAttribute{
 								Optional:    true,
@@ -216,7 +221,8 @@ func (r *networkResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 								Optional: true,
 							},
 							"gateway_ip_address_override": schema.StringAttribute{
-								Optional: true,
+								Optional:   true,
+								Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 							},
 							"domain_name": schema.StringAttribute{
 								Optional: true,

@@ -94,10 +94,12 @@ func (r *dnsPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"ipv4_address": schema.StringAttribute{
-				Optional: true,
+				Optional:   true,
+				Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 			},
 			"ipv6_address": schema.StringAttribute{
-				Optional: true,
+				Optional:   true,
+				Validators: []validator.String{ipv6AddressValidator{allowEmpty: true}},
 			},
 			"target_domain": schema.StringAttribute{
 				Optional: true,
@@ -127,7 +129,8 @@ func (r *dnsPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional: true,
 			},
 			"ip_address": schema.StringAttribute{
-				Optional: true,
+				Optional:   true,
+				Validators: []validator.String{ipAddressValidator{allowEmpty: true}},
 			},
 			"ttl_seconds": schema.Int64Attribute{
 				Optional: true,

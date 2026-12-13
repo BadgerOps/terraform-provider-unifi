@@ -12,7 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource = (*countryDataSource)(nil)
+	_ datasource.DataSource                     = (*countryDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*countryDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*countryDataSource)(nil)
 )
 
 type countryDataSource struct {
@@ -39,6 +41,12 @@ func (d *countryDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"code": schema.StringAttribute{Optional: true, Computed: true},
 			"name": schema.StringAttribute{Optional: true, Computed: true},
 		},
+	}
+}
+
+func (d *countryDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("code", "name"),
 	}
 }
 

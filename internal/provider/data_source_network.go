@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*networkDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*networkDataSource)(nil)
+	_ datasource.DataSource                     = (*networkDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*networkDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*networkDataSource)(nil)
 )
 
 type networkDataSource struct {
@@ -66,6 +67,12 @@ func (d *networkDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 				Computed: true,
 			},
 		},
+	}
+}
+
+func (d *networkDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 
