@@ -6,6 +6,32 @@ The format follows Keep a Changelog and the release numbers follow Semantic Vers
 
 ## [Unreleased]
 
+This release hardens the API client and checks configuration at plan time. It is a drop-in upgrade: no schema version or state migration, and a live Network 11.1.61 deployment plans no changes after upgrading from 0.7.1.
+
+### Upgrade notes
+
+- **Redirects:** the provider now refuses to follow a redirect to a different host or port, or from `https` to `http`, so the API key can't leak to another origin. A same-host `http` → `https` upgrade is still followed. If your `api_url` relies on a cross-host redirect, point it at the final URL.
+- **Plan-time validation:** `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy` and `unifi_traffic_matching_list` now validate at plan time. A config with an empty or whitespace-only `name`, `site_id`, zone ID, `domain` or RADIUS `profile_id` now fails at plan instead of being sent to the controller.
+- **`unifi_firewall_policy_ordering`:** changing `source_zone_id` or `destination_zone_id` now plans a replacement.
+
+### Security
+
+- The API client only follows redirects that stay on the same origin (scheme, host and port), apart from a same-host `http` → `https` upgrade, and refuses `https` → `http` downgrades at any hop. Before, Go's HTTP client forwarded the `X-API-KEY` header on a redirect to any host unless `tls_certificate_sha256` was set. ([#91](https://github.com/BadgerOps/terraform-provider-unifi/pull/91))
+- The OpenAPI drift check downloads only over HTTPS, including redirects, and refuses a packaged `api-docs/integration.json` that is a symlink or resolves outside the extracted package. This affects repository CI only, not the provider binary. ([#92](https://github.com/BadgerOps/terraform-provider-unifi/pull/92))
+
+### Changed
+
+- Plan-time validation (`ValidateConfig` and schema validators) now runs for `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy`, and `unifi_traffic_matching_list` (in addition to `unifi_wifi_broadcast`), accumulating attribute-scoped errors in a single pass while skipping unknown values. Configurations with empty or whitespace-only `name`, `site_id`, zone ID (`source_zone_id`/`destination_zone_id`), `domain`, or RADIUS `profile_id` values, which previously were sent to the controller at apply time, now fail at plan time. ([#100](https://github.com/BadgerOps/terraform-provider-unifi/pull/100))
+- `id` stays known during in-place updates on `unifi_firewall_zone`, `unifi_dhcp_reservation`, `unifi_traffic_matching_list`, `unifi_dns_policy`, `unifi_acl_rule` and `unifi_acl_rule_ordering`, so plans no longer show it, or values derived from it, as "(known after apply)". A schema invariant test now checks every registered resource for a known `id` on update and `RequiresReplace` on its identity attributes. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
+- `unifi_firewall_policy_ordering`: changing `source_zone_id` or `destination_zone_id` now plans a replacement instead of updating the new zone pair in place. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
+- Development: the provider tests share a modular mock harness, and `make test-unit` runs the pure Go tests offline without Terraform. Tests look up Terraform on `PATH` first and accept only HashiCorp Terraform. ([#94](https://github.com/BadgerOps/terraform-provider-unifi/pull/94))
+
+### Fixed
+
+- `unifi_firewall_policy_ordering` is removed from state when the controller reports it not found, instead of failing the read. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
+
+## [0.7.1] - 2026-12-12
+
 This release builds the provider with Go 1.26.12 for three `net/http` and `golang.org/x/net` advisories, and collects four community fixes from dreh23. It is a drop-in upgrade: no schema version or state migration. Against a live Network 11.1.61 deployment it plans the same changes as 0.7.0, with fewer values shown as known after apply.
 
 ### Upgrade notes
@@ -20,7 +46,6 @@ This release builds the provider with Go 1.26.12 for three `net/http` and `golan
 
 ### Changed
 
-- Plan-time validation (`ValidateConfig` and schema validators) now runs for `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy`, and `unifi_traffic_matching_list` (in addition to `unifi_wifi_broadcast`), accumulating attribute-scoped errors in a single pass while skipping unknown values. Configurations with empty or whitespace-only `name`, `site_id`, zone ID (`source_zone_id`/`destination_zone_id`), `domain`, or RADIUS `profile_id` values—which previously were sent to the controller at apply time—now fail at plan time.
 - The legacy API reads that every device and setting resource repeated are cached per provider instance (one Terraform command): the site reference, the site's device list, and the network ID map. A plan with ten switch port resources now lists sites and devices once instead of once per resource. Writes never use the cache: a read-modify-write fetches the current device, reads back fresh, and clears the device cache; every network create, update or delete clears the network map, so a network made in the same apply is found. A read that was in flight during a write doesn't store its stale result. ([#89](https://github.com/BadgerOps/terraform-provider-unifi/pull/89), thanks dreh23)
 - Development: the Nix shell provides HashiCorp Terraform 1.5.7 (MPL 2.0) and `python3`, and the doc and version scripts no longer need Perl ([#93](https://github.com/BadgerOps/terraform-provider-unifi/pull/93)). `internal/client` has an `httptest` unit suite with an 85% coverage floor in `make check` ([#99](https://github.com/BadgerOps/terraform-provider-unifi/pull/99)). The unused `internal/translate` package is removed, and `ARCHITECTURE.md` and a resource authoring guide in `CONTRIBUTING.md` are added ([#95](https://github.com/BadgerOps/terraform-provider-unifi/pull/95)).
 
@@ -29,8 +54,6 @@ This release builds the provider with Go 1.26.12 for three `net/http` and `golan
 - `unifi_dhcp_reservation`: changing `mac_address` now replaces the reservation instead of updating it in place. The update wrote the fixed IP onto the new client while the old client still held it, and the controller refused with `api.err.DuplicateFixedIP`; delete-then-create frees the IP first. A `mac_address` that differs only in letter case or surrounding space is the same client and doesn't trigger a replacement. ([#87](https://github.com/BadgerOps/terraform-provider-unifi/pull/87), thanks dreh23)
 - `unifi_firewall_policy` and `unifi_firewall_policy_ordering` no longer show their IDs as "(known after apply)" on in-place changes. The policy `id` is kept from state, and the ordering's synthetic `id` is planned from its site and zones. The policy `index` stays unknown in the plan of a change: it is the policy's position in its zone pair, which the controller renumbers when another policy of the pair is created, deleted or moved in the same apply. ([#88](https://github.com/BadgerOps/terraform-provider-unifi/pull/88), thanks dreh23)
 - `make gofmt-check` passed whenever gofmt itself failed, for example on a syntax error. It now fails on a gofmt error as well as on unformatted files, and lists the files that need formatting. ([#86](https://github.com/BadgerOps/terraform-provider-unifi/pull/86), thanks dreh23)
-- `unifi_firewall_policy_ordering`: changing `source_zone_id` or `destination_zone_id` now plans a replacement instead of updating the new zone pair in place, and `Read` now removes the resource from state when the controller returns not found.
-- Kept `id` known during in-place updates (`UseStateForUnknown`) on `unifi_firewall_zone`, `unifi_dhcp_reservation`, `unifi_traffic_matching_list`, `unifi_dns_policy`, `unifi_acl_rule`, and `unifi_acl_rule_ordering`, eliminating spurious `(known after apply)` diffs in downstream resources. Expanded the provider schema invariant test to enforce known `id` on in-place updates and `RequiresReplace` on all classified identity attributes across every registered resource.
 
 ## [0.7.0] - 2026-12-07
 
