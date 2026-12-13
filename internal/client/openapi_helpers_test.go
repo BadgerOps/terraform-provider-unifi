@@ -60,6 +60,54 @@ func TestRequireStatusAndJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("requireStatus 4xx JSON error redacts passphrase", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"code":"INVALID","message":"bad wifi config","securityConfiguration":{"passphrase":"SECRET_400_VALUE"}}`)
+		err := requireStatus(http.StatusBadRequest, body, http.StatusCreated)
+		if err == nil {
+			t.Fatal("requireStatus() error = nil, want error")
+		}
+		got := err.Error()
+		if strings.Contains(got, "SECRET_400_VALUE") {
+			t.Fatalf("error leaked secret: %s", got)
+		}
+		if !strings.Contains(got, redactedValue) || !strings.Contains(got, "bad wifi config") {
+			t.Fatalf("error = %q, want redacted marker and message", got)
+		}
+	})
+
+	t.Run("requireStatus unexpected 200 status redacts passphrase", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(`{"securityConfiguration":{"passphrase":"SECRET_200_VALUE"}}`)
+		err := requireStatus(http.StatusOK, body, http.StatusCreated)
+		if err == nil {
+			t.Fatal("requireStatus() error = nil, want error")
+		}
+		got := err.Error()
+		if strings.Contains(got, "SECRET_200_VALUE") {
+			t.Fatalf("error leaked secret: %s", got)
+		}
+		if !strings.Contains(got, "unexpected response status=200") || !strings.Contains(got, redactedValue) {
+			t.Fatalf("error = %q, want unexpected status and redacted marker", got)
+		}
+	})
+
+	t.Run("requireStatus unexpected 2xx status truncates oversized body", func(t *testing.T) {
+		t.Parallel()
+		body := []byte(strings.Repeat("x", maxErrorBodyBytes+500))
+		err := requireStatus(http.StatusAccepted, body, http.StatusOK)
+		if err == nil {
+			t.Fatal("requireStatus() error = nil, want error")
+		}
+		got := err.Error()
+		if !strings.Contains(got, truncatedBodySuffix) {
+			t.Fatalf("error = %q, want truncation suffix", got)
+		}
+		if len(got) > maxErrorBodyBytes+len("unexpected response status=202 body=") {
+			t.Fatalf("error length = %d, exceeds expected bound", len(got))
+		}
+	})
+
 	t.Run("requireJSON success and errors", func(t *testing.T) {
 		t.Parallel()
 		val := 42

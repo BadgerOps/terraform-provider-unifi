@@ -16,6 +16,7 @@ This release hardens the API client and checks configuration at plan time. It is
 
 ### Security
 
+- Formatted API client error bodies now recursively redact sensitive JSON fields (such as WiFi `passphrase` / `preshared_keys`, SSH `x_ssh_password` / `x_ssh_sha512passwd`, `x_api_token`, SNMP `community`, `secret`, `private_key`, and `key_data`) with `[REDACTED]` and cap formatted body length at 1024 bytes while preserving non-sensitive controller validation diagnostics.
 - Release artifact signing (`scripts/sign-release-artifacts.sh` and the release workflow) now passes the GPG passphrase over standard input (`--passphrase-fd 0`) instead of as a command-line argument, preventing exposure in process listings and audit logs. This affects release signing only, not the provider binary.
 - The API client only follows redirects that stay on the same origin (scheme, host and port), apart from a same-host `http` → `https` upgrade, and refuses `https` → `http` downgrades at any hop. Before, Go's HTTP client forwarded the `X-API-KEY` header on a redirect to any host unless `tls_certificate_sha256` was set. ([#91](https://github.com/BadgerOps/terraform-provider-unifi/pull/91))
 - The OpenAPI drift check downloads only over HTTPS, including redirects, and refuses a packaged `api-docs/integration.json` that is a symlink or resolves outside the extracted package. This affects repository CI only, not the provider binary. ([#92](https://github.com/BadgerOps/terraform-provider-unifi/pull/92))

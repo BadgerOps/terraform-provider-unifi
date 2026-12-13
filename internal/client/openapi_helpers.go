@@ -50,7 +50,7 @@ func requireStatus(status int, body []byte, expected ...int) error {
 		}
 	}
 
-	return fmt.Errorf("unexpected response status=%d body=%s", status, string(body))
+	return fmt.Errorf("unexpected response status=%d body=%s", status, sanitizeErrorBody(string(body)))
 }
 
 func requireJSON[T any](status int, body []byte, value *T, expected ...int) (*T, error) {
