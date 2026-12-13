@@ -1,7 +1,9 @@
 package client
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -357,6 +359,250 @@ func (c *Client) GetNetwork(ctx context.Context, siteID, networkID string) (*Net
 	return network, nil
 }
 
+var (
+	networkReadOnlyKeys = []string{
+		"id",
+		"default",
+		"metadata",
+	}
+
+	networkModelledKeys = []string{
+		"management",
+		"name",
+		"enabled",
+		"vlanId",
+		"dhcpGuarding",
+		"isolationEnabled",
+		"cellularBackupEnabled",
+		"zoneId",
+		"deviceId",
+		"internetAccessEnabled",
+		"mdnsForwardingEnabled",
+		"ipv4Configuration",
+	}
+
+	networkGatewayOnlyTopLevelKeys = []string{
+		"ipv6Configuration",
+	}
+
+	networkIPv4ModelledKeys = []string{
+		"autoScaleEnabled",
+		"hostIpAddress",
+		"prefixLength",
+		"additionalHostIpSubnets",
+		"dhcpConfiguration",
+	}
+
+	networkGatewayOnlyIPv4Keys = []string{
+		"natOutboundIpAddressConfiguration",
+	}
+
+	networkIPv4DHCPModelledKeys = []string{
+		"mode",
+		"ipAddressRange",
+		"dhcpServerIpAddresses",
+		"gatewayIpAddressOverride",
+		"dnsServerIpAddressesOverride",
+		"leaseTimeSeconds",
+		"domainName",
+		"pingConflictDetectionEnabled",
+	}
+
+	networkGatewayDHCPServerOnlyKeys = []string{
+		"pxeConfiguration",
+		"ntpServerIpAddresses",
+		"option43Value",
+		"tftpServerAddress",
+		"timeOffsetSeconds",
+		"wpadUrl",
+		"winsServerIpAddresses",
+	}
+
+	wifiBroadcastReadOnlyKeys = []string{
+		"id",
+		"default",
+		"metadata",
+	}
+
+	wifiBroadcastModelledKeys = []string{
+		"type",
+		"name",
+		"enabled",
+		"network",
+		"securityConfiguration",
+		"clientIsolationEnabled",
+		"hideName",
+		"uapsdEnabled",
+		"multicastToUnicastConversionEnabled",
+		"broadcastingFrequenciesGHz",
+		"broadcastingDeviceFilter",
+		"advertiseDeviceName",
+		"arpProxyEnabled",
+		"bandSteeringEnabled",
+		"bssTransitionEnabled",
+		"channel2gLockedTo6",
+		"dtimPeriod2gLockedTo3",
+		"dnsAssistanceConfiguration",
+	}
+
+	wifiBroadcastStandardOnlyKeys = []string{
+		"hotspotConfiguration",
+		"mloEnabled",
+		"dtimPeriodByFrequencyGHzOverride",
+		"handoffSuggestionsConfiguration",
+	}
+)
+
+func decodeRawObject(body []byte) (map[string]json.RawMessage, error) {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return nil, fmt.Errorf("unexpected empty response body")
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("decode raw json object: %w", err)
+	}
+	if raw == nil {
+		return nil, fmt.Errorf("expected json object, got null")
+	}
+
+	return raw, nil
+}
+
+func decodeNestedRawObject(parent map[string]json.RawMessage, key string) map[string]json.RawMessage {
+	rawValue, ok := parent[key]
+	if !ok {
+		return make(map[string]json.RawMessage)
+	}
+	trimmed := bytes.TrimSpace(rawValue)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return make(map[string]json.RawMessage)
+	}
+
+	var nested map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &nested); err != nil || nested == nil {
+		return make(map[string]json.RawMessage)
+	}
+
+	return nested
+}
+
+func encodeStructFields(input any) (map[string]json.RawMessage, error) {
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return nil, fmt.Errorf("marshal struct fields: %w", err)
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &fields); err != nil {
+		return nil, fmt.Errorf("decode struct fields: %w", err)
+	}
+
+	return fields, nil
+}
+
+func overlayModelledFields(
+	existing map[string]json.RawMessage,
+	encoded map[string]json.RawMessage,
+	modelledKeys []string,
+) map[string]json.RawMessage {
+	merged := make(map[string]json.RawMessage, len(existing)+len(encoded))
+	for key, value := range existing {
+		merged[key] = value
+	}
+	deleteKeys(merged, modelledKeys...)
+	for key, value := range encoded {
+		merged[key] = value
+	}
+
+	return merged
+}
+
+func deleteKeys(target map[string]json.RawMessage, keys ...string) {
+	for _, key := range keys {
+		delete(target, key)
+	}
+}
+
+func mergeNetworkUpdate(existingBody []byte, request Network) (map[string]json.RawMessage, error) {
+	existing, err := decodeRawObject(existingBody)
+	if err != nil {
+		return nil, err
+	}
+
+	encoded, err := encodeStructFields(request)
+	if err != nil {
+		return nil, err
+	}
+
+	merged := overlayModelledFields(existing, encoded, networkModelledKeys)
+
+	if request.IPv4Configuration != nil {
+		existingIPv4 := decodeNestedRawObject(existing, "ipv4Configuration")
+		encodedIPv4, err := encodeStructFields(request.IPv4Configuration)
+		if err != nil {
+			return nil, fmt.Errorf("encode ipv4Configuration: %w", err)
+		}
+
+		mergedIPv4 := overlayModelledFields(existingIPv4, encodedIPv4, networkIPv4ModelledKeys)
+		if request.Management != "GATEWAY" {
+			deleteKeys(mergedIPv4, networkGatewayOnlyIPv4Keys...)
+		}
+
+		if request.IPv4Configuration.DHCPConfiguration != nil {
+			existingDHCP := decodeNestedRawObject(existingIPv4, "dhcpConfiguration")
+			encodedDHCP, err := encodeStructFields(request.IPv4Configuration.DHCPConfiguration)
+			if err != nil {
+				return nil, fmt.Errorf("encode dhcpConfiguration: %w", err)
+			}
+
+			mergedDHCP := overlayModelledFields(existingDHCP, encodedDHCP, networkIPv4DHCPModelledKeys)
+			if request.Management != "GATEWAY" || request.IPv4Configuration.DHCPConfiguration.Mode != "SERVER" {
+				deleteKeys(mergedDHCP, networkGatewayDHCPServerOnlyKeys...)
+			}
+
+			rawDHCP, err := json.Marshal(mergedDHCP)
+			if err != nil {
+				return nil, fmt.Errorf("marshal merged dhcpConfiguration: %w", err)
+			}
+			mergedIPv4["dhcpConfiguration"] = rawDHCP
+		}
+
+		rawIPv4, err := json.Marshal(mergedIPv4)
+		if err != nil {
+			return nil, fmt.Errorf("marshal merged ipv4Configuration: %w", err)
+		}
+		merged["ipv4Configuration"] = rawIPv4
+	}
+
+	if request.Management != "GATEWAY" {
+		deleteKeys(merged, networkGatewayOnlyTopLevelKeys...)
+	}
+	deleteKeys(merged, networkReadOnlyKeys...)
+
+	return merged, nil
+}
+
+func mergeWifiBroadcastUpdate(existingBody []byte, request WifiBroadcast) (map[string]json.RawMessage, error) {
+	existing, err := decodeRawObject(existingBody)
+	if err != nil {
+		return nil, err
+	}
+
+	encoded, err := encodeStructFields(request)
+	if err != nil {
+		return nil, err
+	}
+
+	merged := overlayModelledFields(existing, encoded, wifiBroadcastModelledKeys)
+	if request.Type != "STANDARD" {
+		deleteKeys(merged, wifiBroadcastStandardOnlyKeys...)
+	}
+	deleteKeys(merged, wifiBroadcastReadOnlyKeys...)
+
+	return merged, nil
+}
+
 func (c *Client) UpdateNetwork(ctx context.Context, siteID, networkID string, request Network) (*Network, error) {
 	defer c.forgetLegacyNetworks(siteID)
 	siteUUID, err := parseUUID(siteID)
@@ -368,7 +614,20 @@ func (c *Client) UpdateNetwork(ctx context.Context, siteID, networkID string, re
 		return nil, fmt.Errorf("update network id: %w", err)
 	}
 
-	body, err := jsonBodyReader(request)
+	existingResponse, err := c.apiClient.GetNetworkDetailsWithResponse(ctx, siteUUID, networkUUID)
+	if err != nil {
+		return nil, fmt.Errorf("read network before update: %w", err)
+	}
+	if err := requireStatus(existingResponse.StatusCode(), existingResponse.Body, http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	payload, err := mergeNetworkUpdate(existingResponse.Body, request)
+	if err != nil {
+		return nil, fmt.Errorf("merge update network request: %w", err)
+	}
+
+	body, err := jsonBodyReader(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode update network request: %w", err)
 	}
@@ -552,7 +811,20 @@ func (c *Client) UpdateWifiBroadcast(ctx context.Context, siteID, wifiBroadcastI
 		return nil, fmt.Errorf("update wifi broadcast id: %w", err)
 	}
 
-	body, err := jsonBodyReader(request)
+	existingResponse, err := c.apiClient.GetWifiBroadcastDetailsWithResponse(ctx, siteUUID, broadcastUUID)
+	if err != nil {
+		return nil, fmt.Errorf("read wifi broadcast before update: %w", err)
+	}
+	if err := requireStatus(existingResponse.StatusCode(), existingResponse.Body, http.StatusOK); err != nil {
+		return nil, err
+	}
+
+	payload, err := mergeWifiBroadcastUpdate(existingResponse.Body, request)
+	if err != nil {
+		return nil, fmt.Errorf("merge update wifi broadcast request: %w", err)
+	}
+
+	body, err := jsonBodyReader(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode update wifi broadcast request: %w", err)
 	}

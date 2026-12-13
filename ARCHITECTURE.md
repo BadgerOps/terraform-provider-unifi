@@ -34,6 +34,7 @@ internal/provider  ──▶  internal/client  ──▶  internal/openapi/gener
   - Standard HTTP status codes and JSON error objects (`code`, `message`, `httpStatusCode`) checked via `requireStatus` / `requireJSON`.
   - Pagination via `offset` / `limit` / `totalCount` (see `ListSites` in `internal/client/client.go`).
   - Payloads are mapped to handwritten `internal/client` structs via `transcode` in `internal/client/openapi_helpers.go`.
+  - For resources whose Integration API payloads include unmodelled controller settings (`UpdateNetwork` and `UpdateWifiBroadcast` in `internal/client/resources.go`), updates perform a raw-JSON read-modify-write (`GET` → overlay Terraform-modelled keys onto `map[string]json.RawMessage` → `PUT`) that preserves unmodelled fields byte-for-byte, strips read-only response fields (`id`, `default`, `metadata`), deletes cleared optional modelled keys, and drops incompatible subtype-only unmodelled keys when discriminators (`management`, `dhcpConfiguration.mode`, or WiFi `type`) change.
 
 ### 2. Legacy local Network API (v1)
 
