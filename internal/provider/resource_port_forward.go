@@ -23,6 +23,7 @@ import (
 var (
 	_ resource.Resource                = (*portForwardResource)(nil)
 	_ resource.ResourceWithConfigure   = (*portForwardResource)(nil)
+	_ resource.ResourceWithIdentity    = (*portForwardResource)(nil)
 	_ resource.ResourceWithImportState = (*portForwardResource)(nil)
 )
 
@@ -151,6 +152,10 @@ func (v ipv4AddressValidator) ValidateString(ctx context.Context, req validator.
 	}
 }
 
+func (r *portForwardResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = siteObjectIdentitySchema("Legacy port forwarding rule ID (`_id`).")
+}
+
 func (r *portForwardResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	r.providerData = configureResource(req, resp)
 }
@@ -167,6 +172,7 @@ func (r *portForwardResource) Create(ctx context.Context, req resource.CreateReq
 		return
 	}
 	writePortForwardState(ctx, &resp.State, &resp.Diagnostics, plan.SiteID, rule)
+	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), rule.ID)
 }
 
 func (r *portForwardResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -185,6 +191,7 @@ func (r *portForwardResource) Read(ctx context.Context, req resource.ReadRequest
 		return
 	}
 	writePortForwardState(ctx, &resp.State, &resp.Diagnostics, state.SiteID, rule)
+	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, state.SiteID.ValueString(), rule.ID)
 }
 
 func (r *portForwardResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -200,6 +207,7 @@ func (r *portForwardResource) Update(ctx context.Context, req resource.UpdateReq
 		return
 	}
 	writePortForwardState(ctx, &resp.State, &resp.Diagnostics, plan.SiteID, rule)
+	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), rule.ID)
 }
 
 func (r *portForwardResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

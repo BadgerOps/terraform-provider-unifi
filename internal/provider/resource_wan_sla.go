@@ -20,6 +20,7 @@ import (
 var (
 	_ resource.Resource                   = (*wanSLAResource)(nil)
 	_ resource.ResourceWithConfigure      = (*wanSLAResource)(nil)
+	_ resource.ResourceWithIdentity       = (*wanSLAResource)(nil)
 	_ resource.ResourceWithImportState    = (*wanSLAResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*wanSLAResource)(nil)
 )
@@ -178,6 +179,10 @@ func positiveInt64(v types.Int64, at path.Path, diags *diag.Diagnostics) {
 	}
 }
 
+func (r *wanSLAResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = siteObjectIdentitySchema("WAN SLA ID.")
+}
+
 func (r *wanSLAResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	r.providerData = configureResource(req, resp)
 }
@@ -199,6 +204,7 @@ func (r *wanSLAResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 	model := flattenWANSLA(plan.SiteID, created, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -218,6 +224,7 @@ func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 	model := flattenWANSLA(state.SiteID, sla, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, state.SiteID.ValueString(), sla.ID)
 }
 
 func (r *wanSLAResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -239,6 +246,7 @@ func (r *wanSLAResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 	model := flattenWANSLA(plan.SiteID, updated, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *wanSLAResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

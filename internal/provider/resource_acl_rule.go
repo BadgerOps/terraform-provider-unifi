@@ -22,6 +22,7 @@ import (
 var (
 	_ resource.Resource                   = (*aclRuleResource)(nil)
 	_ resource.ResourceWithConfigure      = (*aclRuleResource)(nil)
+	_ resource.ResourceWithIdentity       = (*aclRuleResource)(nil)
 	_ resource.ResourceWithImportState    = (*aclRuleResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*aclRuleResource)(nil)
 )
@@ -239,6 +240,10 @@ func (r *aclRuleResource) ValidateConfig(ctx context.Context, request resource.V
 	validateACLRuleModel(ctx, config, &response.Diagnostics)
 }
 
+func (r *aclRuleResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("ACL rule UUID.")
+}
+
 func (r *aclRuleResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan aclRuleResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
@@ -263,6 +268,7 @@ func (r *aclRuleResource) Create(ctx context.Context, request resource.CreateReq
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *aclRuleResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -283,6 +289,7 @@ func (r *aclRuleResource) Read(ctx context.Context, request resource.ReadRequest
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, aclRule)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), aclRule.ID)
 }
 
 func (r *aclRuleResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -311,6 +318,7 @@ func (r *aclRuleResource) Update(ctx context.Context, request resource.UpdateReq
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *aclRuleResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {

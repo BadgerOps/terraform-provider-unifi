@@ -17,6 +17,7 @@ import (
 var (
 	_ resource.Resource                = (*firewallZoneResource)(nil)
 	_ resource.ResourceWithConfigure   = (*firewallZoneResource)(nil)
+	_ resource.ResourceWithIdentity    = (*firewallZoneResource)(nil)
 	_ resource.ResourceWithImportState = (*firewallZoneResource)(nil)
 )
 
@@ -66,6 +67,10 @@ func (r *firewallZoneResource) Schema(_ context.Context, _ resource.SchemaReques
 	}
 }
 
+func (r *firewallZoneResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("Firewall zone UUID.")
+}
+
 func (r *firewallZoneResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
 	r.providerData = configureResource(request, response)
 }
@@ -92,6 +97,7 @@ func (r *firewallZoneResource) Create(ctx context.Context, request resource.Crea
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *firewallZoneResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -112,6 +118,7 @@ func (r *firewallZoneResource) Read(ctx context.Context, request resource.ReadRe
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, firewallZone)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), firewallZone.ID)
 }
 
 func (r *firewallZoneResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -138,6 +145,7 @@ func (r *firewallZoneResource) Update(ctx context.Context, request resource.Upda
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *firewallZoneResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -158,18 +166,25 @@ func (r *firewallZoneResource) ImportState(ctx context.Context, request resource
 }
 
 func (r *firewallZoneResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, firewallZone *client.FirewallZone) {
-	networkIDs, diagnostics := types.SetValueFrom(ctx, types.StringType, firewallZone.NetworkIDs)
+	model, diagnostics := buildFirewallZoneStateModel(ctx, siteID, firewallZone)
 	diags.Append(diagnostics...)
 	if diags.HasError() {
 		return
 	}
 
-	model := firewallZoneResourceModel{
+	diags.Append(state.Set(ctx, &model)...)
+}
+
+func buildFirewallZoneStateModel(ctx context.Context, siteID types.String, firewallZone *client.FirewallZone) (firewallZoneResourceModel, diag.Diagnostics) {
+	networkIDs, diagnostics := types.SetValueFrom(ctx, types.StringType, firewallZone.NetworkIDs)
+	if diagnostics.HasError() {
+		return firewallZoneResourceModel{}, diagnostics
+	}
+
+	return firewallZoneResourceModel{
 		ID:         types.StringValue(firewallZone.ID),
 		SiteID:     siteID,
 		Name:       types.StringValue(firewallZone.Name),
 		NetworkIDs: networkIDs,
-	}
-
-	diags.Append(state.Set(ctx, &model)...)
+	}, diagnostics
 }

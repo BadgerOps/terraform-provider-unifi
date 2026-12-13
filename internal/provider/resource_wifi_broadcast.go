@@ -23,6 +23,7 @@ import (
 var (
 	_ resource.Resource                   = (*wifiBroadcastResource)(nil)
 	_ resource.ResourceWithConfigure      = (*wifiBroadcastResource)(nil)
+	_ resource.ResourceWithIdentity       = (*wifiBroadcastResource)(nil)
 	_ resource.ResourceWithImportState    = (*wifiBroadcastResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*wifiBroadcastResource)(nil)
 )
@@ -418,6 +419,10 @@ func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaReque
 	}
 }
 
+func (r *wifiBroadcastResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("WiFi broadcast UUID.")
+}
+
 func (r *wifiBroadcastResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
 	r.providerData = configureResource(request, response)
 }
@@ -465,6 +470,7 @@ func (r *wifiBroadcastResource) Create(ctx context.Context, request resource.Cre
 	preserveWifiSecuritySecrets(ctx, created.SecurityConfiguration, plan.SecurityConfiguration, &response.Diagnostics)
 
 	r.writeStateFromPlan(ctx, &response.State, &response.Diagnostics, plan, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *wifiBroadcastResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -486,6 +492,7 @@ func (r *wifiBroadcastResource) Read(ctx context.Context, request resource.ReadR
 	preserveWifiSecuritySecrets(ctx, broadcast.SecurityConfiguration, state.SecurityConfiguration, &response.Diagnostics)
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, broadcast)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), broadcast.ID)
 }
 
 func (r *wifiBroadcastResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -515,6 +522,7 @@ func (r *wifiBroadcastResource) Update(ctx context.Context, request resource.Upd
 	preserveWifiSecuritySecrets(ctx, updated.SecurityConfiguration, plan.SecurityConfiguration, &response.Diagnostics)
 
 	r.writeStateFromPlan(ctx, &response.State, &response.Diagnostics, plan, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *wifiBroadcastResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {

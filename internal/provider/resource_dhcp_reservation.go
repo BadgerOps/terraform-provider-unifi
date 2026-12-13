@@ -21,6 +21,7 @@ import (
 var (
 	_ resource.Resource                = (*dhcpReservationResource)(nil)
 	_ resource.ResourceWithConfigure   = (*dhcpReservationResource)(nil)
+	_ resource.ResourceWithIdentity    = (*dhcpReservationResource)(nil)
 	_ resource.ResourceWithImportState = (*dhcpReservationResource)(nil)
 )
 
@@ -81,6 +82,10 @@ func (r *dhcpReservationResource) Schema(_ context.Context, _ resource.SchemaReq
 	}
 }
 
+func (r *dhcpReservationResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = dhcpReservationIdentitySchema()
+}
+
 func (r *dhcpReservationResource) Configure(_ context.Context, request resource.ConfigureRequest, response *resource.ConfigureResponse) {
 	r.providerData = configureResource(request, response)
 }
@@ -105,6 +110,7 @@ func (r *dhcpReservationResource) Create(ctx context.Context, request resource.C
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, plan.MACAddress, plan.FixedIP, reservation)
+	setDHCPReservationIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), reservation.MACAddress)
 }
 
 func (r *dhcpReservationResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -126,6 +132,7 @@ func (r *dhcpReservationResource) Read(ctx context.Context, request resource.Rea
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, state.MACAddress, state.FixedIP, reservation)
+	setDHCPReservationIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), reservation.MACAddress)
 }
 
 func (r *dhcpReservationResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -148,6 +155,7 @@ func (r *dhcpReservationResource) Update(ctx context.Context, request resource.U
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, plan.MACAddress, plan.FixedIP, reservation)
+	setDHCPReservationIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), reservation.MACAddress)
 }
 
 func (r *dhcpReservationResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -164,16 +172,39 @@ func (r *dhcpReservationResource) Delete(ctx context.Context, request resource.D
 }
 
 func (r *dhcpReservationResource) ImportState(ctx context.Context, request resource.ImportStateRequest, response *resource.ImportStateResponse) {
-	siteID, macAddress, err := parseCompositeImportID(request.ID)
-	if err != nil {
-		response.Diagnostics.AddError("Invalid import identifier", err.Error())
+	var siteID, macAddress string
+
+	switch {
+	case request.ID != "":
+		var err error
+		siteID, macAddress, err = parseCompositeImportID(request.ID)
+		if err != nil {
+			response.Diagnostics.AddError("Invalid import identifier", err.Error())
+			return
+		}
+	case request.Identity != nil:
+		var identity dhcpReservationIdentityModel
+		response.Diagnostics.Append(request.Identity.Get(ctx, &identity)...)
+		if response.Diagnostics.HasError() {
+			return
+		}
+		siteID = strings.TrimSpace(identity.SiteID.ValueString())
+		macAddress = strings.TrimSpace(identity.MACAddress.ValueString())
+		if siteID == "" || macAddress == "" {
+			response.Diagnostics.AddError("Invalid import identity", "Both `site_id` and `mac_address` must be non-empty in the import identity.")
+			return
+		}
+	default:
+		response.Diagnostics.AddError("Invalid import identifier", "expected import ID in the form <site_id>/<mac_address>")
 		return
 	}
 
-	normalizedID := dhcpReservationResourceID(siteID, macAddress)
+	normalizedMAC := normalizeMACAddress(macAddress)
+	normalizedID := dhcpReservationResourceID(siteID, normalizedMAC)
 	response.Diagnostics.Append(response.State.SetAttribute(ctx, frameworkpath.Root("site_id"), siteID)...)
-	response.Diagnostics.Append(response.State.SetAttribute(ctx, frameworkpath.Root("mac_address"), normalizeMACAddress(macAddress))...)
+	response.Diagnostics.Append(response.State.SetAttribute(ctx, frameworkpath.Root("mac_address"), normalizedMAC)...)
 	response.Diagnostics.Append(response.State.SetAttribute(ctx, frameworkpath.Root("id"), normalizedID)...)
+	setDHCPReservationIdentity(ctx, response.Identity, &response.Diagnostics, siteID, normalizedMAC)
 }
 
 func (r *dhcpReservationResource) writeState(

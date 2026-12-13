@@ -20,6 +20,7 @@ import (
 var (
 	_ resource.Resource                   = (*trafficMatchingListResource)(nil)
 	_ resource.ResourceWithConfigure      = (*trafficMatchingListResource)(nil)
+	_ resource.ResourceWithIdentity       = (*trafficMatchingListResource)(nil)
 	_ resource.ResourceWithImportState    = (*trafficMatchingListResource)(nil)
 	_ resource.ResourceWithValidateConfig = (*trafficMatchingListResource)(nil)
 )
@@ -104,6 +105,10 @@ func (r *trafficMatchingListResource) ValidateConfig(ctx context.Context, reques
 	validateTrafficMatchingListModel(config, &response.Diagnostics)
 }
 
+func (r *trafficMatchingListResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, response *resource.IdentitySchemaResponse) {
+	response.IdentitySchema = siteObjectIdentitySchema("Traffic matching list UUID.")
+}
+
 func (r *trafficMatchingListResource) Create(ctx context.Context, request resource.CreateRequest, response *resource.CreateResponse) {
 	var plan trafficMatchingListResourceModel
 	response.Diagnostics.Append(request.Plan.Get(ctx, &plan)...)
@@ -128,6 +133,7 @@ func (r *trafficMatchingListResource) Create(ctx context.Context, request resour
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, created)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
 func (r *trafficMatchingListResource) Read(ctx context.Context, request resource.ReadRequest, response *resource.ReadResponse) {
@@ -148,6 +154,7 @@ func (r *trafficMatchingListResource) Read(ctx context.Context, request resource
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, state.SiteID, list)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, state.SiteID.ValueString(), list.ID)
 }
 
 func (r *trafficMatchingListResource) Update(ctx context.Context, request resource.UpdateRequest, response *resource.UpdateResponse) {
@@ -176,6 +183,7 @@ func (r *trafficMatchingListResource) Update(ctx context.Context, request resour
 	}
 
 	r.writeState(ctx, &response.State, &response.Diagnostics, plan.SiteID, updated)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 
 func (r *trafficMatchingListResource) Delete(ctx context.Context, request resource.DeleteRequest, response *resource.DeleteResponse) {
@@ -294,10 +302,21 @@ func expandTrafficMatchingList(ctx context.Context, model trafficMatchingListRes
 }
 
 func (r *trafficMatchingListResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, list *client.TrafficMatchingList) {
+	model, diagnostics := buildTrafficMatchingListStateModel(ctx, siteID, list)
+	diags.Append(diagnostics...)
+	if diags.HasError() {
+		return
+	}
+
+	diags.Append(state.Set(ctx, &model)...)
+}
+
+func buildTrafficMatchingListStateModel(ctx context.Context, siteID types.String, list *client.TrafficMatchingList) (trafficMatchingListResourceModel, diag.Diagnostics) {
+	var diags diag.Diagnostics
 	values, err := flattenTrafficMatchingListItems(list.Type, list.Items)
 	if err != nil {
 		diags.AddError("Unable to flatten traffic matching list", err.Error())
-		return
+		return trafficMatchingListResourceModel{}, diags
 	}
 
 	ports := types.SetNull(types.StringType)
@@ -314,14 +333,14 @@ func (r *trafficMatchingListResource) writeState(ctx context.Context, state *tfs
 		ipv6Addresses, diagnostics = stringSetValue(ctx, values)
 	default:
 		diags.AddError("Unsupported traffic matching list type", fmt.Sprintf("Unable to persist unsupported traffic matching list type %q.", list.Type))
-		return
+		return trafficMatchingListResourceModel{}, diags
 	}
 	diags.Append(diagnostics...)
 	if diags.HasError() {
-		return
+		return trafficMatchingListResourceModel{}, diags
 	}
 
-	model := trafficMatchingListResourceModel{
+	return trafficMatchingListResourceModel{
 		ID:            types.StringValue(list.ID),
 		SiteID:        siteID,
 		Type:          types.StringValue(list.Type),
@@ -329,9 +348,7 @@ func (r *trafficMatchingListResource) writeState(ctx context.Context, state *tfs
 		Ports:         ports,
 		IPv4Addresses: ipv4Addresses,
 		IPv6Addresses: ipv6Addresses,
-	}
-
-	diags.Append(state.Set(ctx, &model)...)
+	}, diags
 }
 
 func validateTrafficMatchingListLookup(id, name types.String) error {

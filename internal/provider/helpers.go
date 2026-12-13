@@ -11,7 +11,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	frameworkpath "github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -83,15 +85,97 @@ func validateCodeOrNameLookup(code, name types.String) error {
 	return nil
 }
 
+type siteObjectIdentityModel struct {
+	SiteID types.String `tfsdk:"site_id"`
+	ID     types.String `tfsdk:"id"`
+}
+
+type dhcpReservationIdentityModel struct {
+	SiteID     types.String `tfsdk:"site_id"`
+	MACAddress types.String `tfsdk:"mac_address"`
+}
+
+func siteObjectIdentitySchema(idDescription string) identityschema.Schema {
+	return identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"site_id": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       "Site UUID that owns the resource.",
+			},
+			"id": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       idDescription,
+			},
+		},
+	}
+}
+
+func dhcpReservationIdentitySchema() identityschema.Schema {
+	return identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"site_id": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       "Site UUID that owns the DHCP reservation.",
+			},
+			"mac_address": identityschema.StringAttribute{
+				RequiredForImport: true,
+				Description:       "Client MAC address for the DHCP reservation.",
+			},
+		},
+	}
+}
+
+func setSiteObjectIdentity(ctx context.Context, identity *tfsdk.ResourceIdentity, diags *diag.Diagnostics, siteID, id string) {
+	if identity == nil {
+		return
+	}
+	diags.Append(identity.Set(ctx, &siteObjectIdentityModel{
+		SiteID: types.StringValue(siteID),
+		ID:     types.StringValue(id),
+	})...)
+}
+
+func setDHCPReservationIdentity(ctx context.Context, identity *tfsdk.ResourceIdentity, diags *diag.Diagnostics, siteID, macAddress string) {
+	if identity == nil {
+		return
+	}
+	diags.Append(identity.Set(ctx, &dhcpReservationIdentityModel{
+		SiteID:     types.StringValue(siteID),
+		MACAddress: types.StringValue(normalizeMACAddress(macAddress)),
+	})...)
+}
+
 func importCompositeID(ctx context.Context, request resource.ImportStateRequest, response *resource.ImportStateResponse) {
-	siteID, resourceID, err := parseCompositeImportID(request.ID)
-	if err != nil {
-		response.Diagnostics.AddError("Invalid import identifier", err.Error())
+	var siteID, resourceID string
+
+	switch {
+	case request.ID != "":
+		var err error
+		siteID, resourceID, err = parseCompositeImportID(request.ID)
+		if err != nil {
+			response.Diagnostics.AddError("Invalid import identifier", err.Error())
+			return
+		}
+	case request.Identity != nil:
+		var identity siteObjectIdentityModel
+		response.Diagnostics.Append(request.Identity.Get(ctx, &identity)...)
+		if response.Diagnostics.HasError() {
+			return
+		}
+		siteID = strings.TrimSpace(identity.SiteID.ValueString())
+		resourceID = strings.TrimSpace(identity.ID.ValueString())
+		if siteID == "" || resourceID == "" {
+			response.Diagnostics.AddError("Invalid import identity", "Both `site_id` and `id` must be non-empty in the import identity.")
+			return
+		}
+	default:
+		response.Diagnostics.AddError("Invalid import identifier", "expected import ID in the form <site_id>/<resource_id>")
 		return
 	}
 
 	response.Diagnostics.Append(response.State.SetAttribute(ctx, frameworkpath.Root("site_id"), siteID)...)
 	response.Diagnostics.Append(response.State.SetAttribute(ctx, frameworkpath.Root("id"), resourceID)...)
+	setSiteObjectIdentity(ctx, response.Identity, &response.Diagnostics, siteID, resourceID)
 }
 
 func stringSetValue(ctx context.Context, values []string) (types.Set, diag.Diagnostics) {
