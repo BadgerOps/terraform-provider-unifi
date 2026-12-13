@@ -1,6 +1,9 @@
 package client
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 func (f FirewallPolicyTrafficFilter) MarshalJSON() ([]byte, error) {
 	type alias struct {
@@ -83,18 +86,19 @@ func (f *FirewallPolicyTrafficFilter) UnmarshalJSON(data []byte) error {
 		ApplicationCategoryFilter: decoded.ApplicationCategoryFilter,
 	}
 
-	if len(decoded.MACAddressFilter) == 0 {
+	rawMACAddressFilter := bytes.TrimSpace(decoded.MACAddressFilter)
+	if len(rawMACAddressFilter) == 0 || bytes.Equal(rawMACAddressFilter, []byte("null")) {
 		return nil
 	}
 
 	var macAddress string
-	if err := json.Unmarshal(decoded.MACAddressFilter, &macAddress); err == nil {
+	if err := json.Unmarshal(rawMACAddressFilter, &macAddress); err == nil {
 		f.MACAddress = &macAddress
 		return nil
 	}
 
 	var macAddresses FirewallPolicyMACAddressListFilter
-	if err := json.Unmarshal(decoded.MACAddressFilter, &macAddresses); err != nil {
+	if err := json.Unmarshal(rawMACAddressFilter, &macAddresses); err != nil {
 		return err
 	}
 	f.MACAddressFilter = &macAddresses
