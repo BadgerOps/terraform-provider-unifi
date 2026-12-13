@@ -3,9 +3,11 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	gotypes "go/types"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
+	"golang.org/x/tools/go/packages"
 
 	"github.com/badgerops/terraform-provider-unifi/internal/client"
 )
@@ -148,88 +152,231 @@ func TestSetStateIfNoError(t *testing.T) {
 	})
 }
 
-func findDirectStateSetCalls(fset *token.FileSet, file *ast.File) []token.Position {
+const tfsdkImportPath = "github.com/hashicorp/terraform-plugin-framework/tfsdk"
+
+func isTFSDKStateType(t gotypes.Type) bool {
+	if t == nil {
+		return false
+	}
+	t = gotypes.Unalias(t)
+	if ptr, ok := t.(*gotypes.Pointer); ok {
+		t = gotypes.Unalias(ptr.Elem())
+	}
+	named, ok := t.(*gotypes.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == tfsdkImportPath && obj.Name() == "State"
+}
+
+func findDirectStateSetReferences(fset *token.FileSet, file *ast.File, info *gotypes.Info, allowInFunc string) []token.Position {
 	var violations []token.Position
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
+	var currentFunc string
+	var walk func(ast.Node)
+	walk = func(n ast.Node) {
+		if n == nil {
+			return
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "Set" {
-			return true
+		if fn, ok := n.(*ast.FuncDecl); ok {
+			prev := currentFunc
+			currentFunc = fn.Name.Name
+			ast.Inspect(fn.Body, func(inner ast.Node) bool {
+				walk(inner)
+				return false
+			})
+			currentFunc = prev
+			return
 		}
-		switch recv := sel.X.(type) {
-		case *ast.SelectorExpr:
-			if recv.Sel.Name == "State" {
-				violations = append(violations, fset.Position(call.Pos()))
+		if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == "Set" {
+			if allowInFunc == "" || currentFunc != allowInFunc {
+				var recv gotypes.Type
+				if selection, ok := info.Selections[sel]; ok {
+					recv = selection.Recv()
+				} else {
+					recv = info.TypeOf(sel.X)
+				}
+				if isTFSDKStateType(recv) {
+					violations = append(violations, fset.Position(sel.Pos()))
+				}
 			}
-		case *ast.Ident:
-			lower := strings.ToLower(recv.Name)
-			if lower == "state" || strings.HasSuffix(lower, "state") {
-				violations = append(violations, fset.Position(call.Pos()))
-			}
 		}
-		return true
-	})
+		ast.Inspect(n, func(child ast.Node) bool {
+			if child == n {
+				return true
+			}
+			walk(child)
+			return false
+		})
+	}
+	for _, decl := range file.Decls {
+		walk(decl)
+	}
 	return violations
 }
 
+type mapImporter map[string]*gotypes.Package
+
+func (m mapImporter) Import(path string) (*gotypes.Package, error) {
+	if pkg, ok := m[path]; ok {
+		return pkg, nil
+	}
+	return nil, fmt.Errorf("unexpected import %q in detector self-test", path)
+}
+
 func TestNoDirectResourceStateSet(t *testing.T) {
-	t.Run("all resource files use setStateIfNoError", func(t *testing.T) {
-		matches, err := filepath.Glob("resource_*.go")
-		if err != nil {
-			t.Fatalf("filepath.Glob: %v", err)
-		}
-		checked := 0
-		for _, path := range matches {
-			if strings.HasSuffix(path, "_test.go") {
+	cfg := &packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
+	}
+	pkgs, err := packages.Load(cfg, ".")
+	if err != nil {
+		t.Fatalf("packages.Load: %v", err)
+	}
+	if len(pkgs) != 1 {
+		t.Fatalf("expected 1 package, got %d", len(pkgs))
+	}
+	pkg := pkgs[0]
+	if len(pkg.Errors) > 0 {
+		t.Fatalf("package load errors: %v", pkg.Errors)
+	}
+
+	t.Run("all resource and data source files use setStateIfNoError", func(t *testing.T) {
+		resourceFiles := 0
+		dataSourceFiles := 0
+		for _, file := range pkg.Syntax {
+			filename := pkg.Fset.Position(file.Pos()).Filename
+			base := filepath.Base(filename)
+			if strings.HasSuffix(base, "_test.go") {
 				continue
 			}
-			checked++
-			fset := token.NewFileSet()
-			file, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				t.Fatalf("parser.ParseFile(%s): %v", path, err)
+			if strings.HasPrefix(base, "resource_") {
+				resourceFiles++
 			}
-			for _, pos := range findDirectStateSetCalls(fset, file) {
-				t.Errorf("%s: direct State.Set call in resource file; use setStateIfNoError instead", pos)
+			if strings.HasPrefix(base, "data_source_") {
+				dataSourceFiles++
+			}
+			allowFunc := ""
+			if base == "helpers.go" {
+				allowFunc = "setStateIfNoError"
+			}
+			for _, pos := range findDirectStateSetReferences(pkg.Fset, file, pkg.TypesInfo, allowFunc) {
+				t.Errorf("%s: direct tfsdk.State.Set reference; use setStateIfNoError instead", pos)
 			}
 		}
-		if checked < 19 {
-			t.Fatalf("expected to inspect at least 19 resource_*.go files, inspected %d", checked)
+		if resourceFiles < 19 {
+			t.Fatalf("expected to inspect at least 19 resource_*.go files, inspected %d", resourceFiles)
+		}
+		if dataSourceFiles < 34 {
+			t.Fatalf("expected to inspect at least 34 data_source_*.go files, inspected %d", dataSourceFiles)
 		}
 	})
 
-	t.Run("detector catches direct State.Set and allows SetAttribute", func(t *testing.T) {
+	t.Run("detector catches direct calls, aliases, and method values while allowing SetAttribute", func(t *testing.T) {
+		tfsdkPkg := pkg.Imports[tfsdkImportPath]
+		if tfsdkPkg == nil || tfsdkPkg.Types == nil {
+			t.Fatalf("expected %s in package imports", tfsdkImportPath)
+		}
+		ctxPkg := pkg.Imports["context"]
+		if ctxPkg == nil || ctxPkg.Types == nil {
+			t.Fatalf("expected context in package imports")
+		}
+		importer := mapImporter{
+			tfsdkImportPath: tfsdkPkg.Types,
+			"context":       ctxPkg.Types,
+		}
+
 		cases := []struct {
 			name     string
 			src      string
 			wantHits int
 		}{
 			{
-				name:     "resp.State.Set",
-				src:      `package p; func f() { resp.Diagnostics.Append(resp.State.Set(ctx, &model)...) }`,
+				name: "resp.State.Set",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+type response struct { State tfsdk.State }
+func f(ctx context.Context, resp *response) { _ = resp.State.Set(ctx, nil) }`,
 				wantHits: 1,
 			},
 			{
-				name:     "state.Set",
-				src:      `package p; func f() { diags.Append(state.Set(ctx, &model)...) }`,
+				name: "state.Set parameter",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+func f(ctx context.Context, state *tfsdk.State) { _ = state.Set(ctx, nil) }`,
 				wantHits: 1,
 			},
 			{
-				name:     "response.State.Set",
-				src:      `package p; func f() { response.Diagnostics.Append(response.State.Set(ctx, &model)...) }`,
+				name: "aliased variable s.Set",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+type response struct { State tfsdk.State }
+func f(ctx context.Context, resp *response) {
+	s := &resp.State
+	_ = s.Set(ctx, nil)
+}`,
 				wantHits: 1,
 			},
 			{
-				name:     "State.SetAttribute allowed",
-				src:      `package p; func f() { resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), "1")...) }`,
+				name: "type alias State.Set",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+type stateAlias = tfsdk.State
+func f(ctx context.Context, a *stateAlias) { _ = a.Set(ctx, nil) }`,
+				wantHits: 1,
+			},
+			{
+				name: "method value resp.State.Set",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+type response struct { State tfsdk.State }
+func f(ctx context.Context, resp *response) {
+	fn := resp.State.Set
+	_ = fn(ctx, nil)
+}`,
+				wantHits: 1,
+			},
+			{
+				name: "State.SetAttribute allowed",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+type response struct { State tfsdk.State }
+func f(ctx context.Context, resp *response) { _ = resp.State.SetAttribute }`,
 				wantHits: 0,
 			},
 			{
-				name:     "non-state Set allowed",
-				src:      `package p; func f() { headers.Set("X-API-KEY", "secret") }`,
+				name: "ResourceIdentity.Set allowed",
+				src: `package p
+import (
+	"context"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+)
+func f(ctx context.Context, id *tfsdk.ResourceIdentity) { _ = id.Set(ctx, nil) }`,
+				wantHits: 0,
+			},
+			{
+				name: "non-state Set allowed",
+				src: `package p
+type headerMap struct{}
+func (headerMap) Set(k, v string) {}
+func f(h headerMap) { h.Set("X-API-KEY", "secret") }`,
 				wantHits: 0,
 			},
 		}
@@ -240,7 +387,15 @@ func TestNoDirectResourceStateSet(t *testing.T) {
 				if err != nil {
 					t.Fatalf("parser.ParseFile: %v", err)
 				}
-				hits := findDirectStateSetCalls(fset, file)
+				info := &gotypes.Info{
+					Types:      make(map[ast.Expr]gotypes.TypeAndValue),
+					Selections: make(map[*ast.SelectorExpr]*gotypes.Selection),
+				}
+				conf := gotypes.Config{Importer: importer}
+				if _, err := conf.Check("p", fset, []*ast.File{file}, info); err != nil {
+					t.Fatalf("types.Config.Check: %v", err)
+				}
+				hits := findDirectStateSetReferences(fset, file, info, "")
 				if len(hits) != tc.wantHits {
 					t.Fatalf("got %d violations (%v), want %d", len(hits), hits, tc.wantHits)
 				}
@@ -651,17 +806,14 @@ func TestWANSLAFlattenErrorPreservesState(t *testing.T) {
 	var schemaResp resource.SchemaResponse
 	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
 
-	// Inject a flattening error in flattenWANSLA by replacing wanSLAMonitorAttrTypes with a copy containing an extra key.
-	originalAttrTypes := wanSLAMonitorAttrTypes
-	brokenAttrTypes := make(map[string]attr.Type, len(originalAttrTypes)+1)
-	for k, v := range originalAttrTypes {
+	// Inject a flattening error in flattenWANSLAWithAttrTypes on this resource instance
+	// rather than mutating the package-level wanSLAMonitorAttrTypes map.
+	brokenAttrTypes := make(map[string]attr.Type, len(wanSLAMonitorAttrTypes)+1)
+	for k, v := range wanSLAMonitorAttrTypes {
 		brokenAttrTypes[k] = v
 	}
 	brokenAttrTypes["injected_missing_attr"] = types.StringType
-	wanSLAMonitorAttrTypes = brokenAttrTypes
-	defer func() {
-		wanSLAMonitorAttrTypes = originalAttrTypes
-	}()
+	r.monitorAttrTypes = brokenAttrTypes
 
 	t.Run("Read preserves prior state", func(t *testing.T) {
 		resp := resource.ReadResponse{State: priorState}
@@ -681,12 +833,36 @@ func TestWANSLAFlattenErrorPreservesState(t *testing.T) {
 		}
 	})
 
-	t.Run("Create leaves state unset", func(t *testing.T) {
-		resp := resource.CreateResponse{State: tfsdk.State{Schema: schemaResp.Schema}}
+	t.Run("Create tracks ID on flatten error", func(t *testing.T) {
+		resp := resource.CreateResponse{
+			State: tfsdk.State{
+				Raw:    tftypes.NewValue(schemaResp.Schema.Type().TerraformType(ctx), nil),
+				Schema: schemaResp.Schema,
+			},
+		}
 		r.Create(ctx, resource.CreateRequest{Plan: plan}, &resp)
 		assertDiagnosticsContain(t, resp.Diagnostics, "Missing Object Attribute Value")
-		if !resp.State.Raw.IsNull() {
-			t.Fatalf("Create wrote partial state on flattening error: %v", resp.State.Raw)
+		if resp.State.Raw.IsNull() {
+			t.Fatalf("Create left state completely null after successful POST; expected ID to be tracked")
+		}
+		var got wanSLAModel
+		if d := resp.State.Get(ctx, &got); d.HasError() {
+			t.Fatalf("resp.State.Get: %v", d)
+		}
+		api.mu.Lock()
+		createdID, _ := api.wanSLAs[len(api.wanSLAs)-1]["_id"].(string)
+		api.mu.Unlock()
+		if createdID == "" {
+			t.Fatalf("expected mock API to record created WAN SLA ID")
+		}
+		if got.ID.ValueString() != createdID {
+			t.Fatalf("Create state ID = %q, want %q", got.ID.ValueString(), createdID)
+		}
+		if got.SiteID.ValueString() != api.siteID {
+			t.Fatalf("Create state SiteID = %q, want %q", got.SiteID.ValueString(), api.siteID)
+		}
+		if !got.Name.IsNull() || !got.MonitorHealthType.IsNull() || !got.Monitors.IsNull() {
+			t.Fatalf("Create wrote non-identity attributes on flattening error: %+v", got)
 		}
 	})
 }

@@ -154,5 +154,5 @@ func (d *trafficMatchingListsDataSource) Read(ctx context.Context, request datas
 	}
 
 	state.TrafficMatchingLists = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }

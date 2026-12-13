@@ -104,7 +104,7 @@ func (d *lagDataSource) Read(ctx context.Context, request datasource.ReadRequest
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // flattenLagMemberDeviceIDs returns the member device IDs the API reported

@@ -105,7 +105,7 @@ func (d *vpnServerDataSource) Read(ctx context.Context, request datasource.ReadR
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesVPNServerLookup(state vpnServerDataSourceModel, server client.VPNServer) bool {

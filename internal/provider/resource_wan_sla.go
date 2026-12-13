@@ -31,7 +31,17 @@ var (
 	wanSLAThresholdPolices = stringOneOf{"any", "all", "any-two", "loss-or-all-others", "latency-or-all-others", "jitter-or-all-others", "loss-plus-one", "latency-plus-one", "jitter-plus-one"}
 )
 
-type wanSLAResource struct{ providerData *providerData }
+type wanSLAResource struct {
+	providerData     *providerData
+	monitorAttrTypes map[string]attr.Type
+}
+
+func (r *wanSLAResource) effectiveMonitorAttrTypes() map[string]attr.Type {
+	if r.monitorAttrTypes != nil {
+		return r.monitorAttrTypes
+	}
+	return wanSLAMonitorAttrTypes
+}
 
 type wanSLAModel struct {
 	ID                types.String `tfsdk:"id"`
@@ -202,7 +212,15 @@ func (r *wanSLAResource) Create(ctx context.Context, req resource.CreateRequest,
 		resp.Diagnostics.AddError("Unable to create WAN SLA", err.Error())
 		return
 	}
-	model := flattenWANSLA(plan.SiteID, created, &resp.Diagnostics)
+	model := flattenWANSLAWithAttrTypes(plan.SiteID, created, r.effectiveMonitorAttrTypes(), &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		if created.ID != "" {
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("site_id"), plan.SiteID)...)
+			resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), created.ID)...)
+		}
+		setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), created.ID)
+		return
+	}
 	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
@@ -223,7 +241,7 @@ func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, res
 		resp.Diagnostics.AddError("Unable to read WAN SLA", err.Error())
 		return
 	}
-	model := flattenWANSLA(state.SiteID, sla, &resp.Diagnostics)
+	model := flattenWANSLAWithAttrTypes(state.SiteID, sla, r.effectiveMonitorAttrTypes(), &resp.Diagnostics)
 	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, state.SiteID.ValueString(), sla.ID)
 }
@@ -245,7 +263,7 @@ func (r *wanSLAResource) Update(ctx context.Context, req resource.UpdateRequest,
 		resp.Diagnostics.AddError("Unable to update WAN SLA", err.Error())
 		return
 	}
-	model := flattenWANSLA(plan.SiteID, updated, &resp.Diagnostics)
+	model := flattenWANSLAWithAttrTypes(plan.SiteID, updated, r.effectiveMonitorAttrTypes(), &resp.Diagnostics)
 	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
@@ -293,9 +311,13 @@ func expandWANSLA(ctx context.Context, plan wanSLAModel, diags *diag.Diagnostics
 }
 
 func flattenWANSLA(siteID types.String, sla *client.WANSLA, diags *diag.Diagnostics) wanSLAModel {
+	return flattenWANSLAWithAttrTypes(siteID, sla, wanSLAMonitorAttrTypes, diags)
+}
+
+func flattenWANSLAWithAttrTypes(siteID types.String, sla *client.WANSLA, attrTypes map[string]attr.Type, diags *diag.Diagnostics) wanSLAModel {
 	elements := make([]attr.Value, 0, len(sla.Monitors))
 	for _, m := range sla.Monitors {
-		value, d := types.ObjectValue(wanSLAMonitorAttrTypes, map[string]attr.Value{
+		value, d := types.ObjectValue(attrTypes, map[string]attr.Value{
 			"type":              types.StringValue(m.Type),
 			"target":            optionalString(m.Target),
 			"domain":            optionalString(m.Domain),
@@ -309,7 +331,7 @@ func flattenWANSLA(siteID types.String, sla *client.WANSLA, diags *diag.Diagnost
 		diags.Append(d...)
 		elements = append(elements, value)
 	}
-	list, d := types.ListValue(types.ObjectType{AttrTypes: wanSLAMonitorAttrTypes}, elements)
+	list, d := types.ListValue(types.ObjectType{AttrTypes: attrTypes}, elements)
 	diags.Append(d...)
 	return wanSLAModel{
 		ID:                types.StringValue(sla.ID),

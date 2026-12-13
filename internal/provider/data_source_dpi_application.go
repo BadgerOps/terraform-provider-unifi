@@ -94,7 +94,7 @@ func (d *dpiApplicationDataSource) Read(ctx context.Context, request datasource.
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesDPIApplicationLookup(state dpiApplicationDataSourceModel, application client.DPIApplication) bool {

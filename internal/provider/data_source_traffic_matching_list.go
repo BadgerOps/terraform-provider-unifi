@@ -152,7 +152,7 @@ func (d *trafficMatchingListDataSource) Read(ctx context.Context, request dataso
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesTrafficMatchingListLookup(state trafficMatchingListDataSourceModel, list client.TrafficMatchingList) bool {

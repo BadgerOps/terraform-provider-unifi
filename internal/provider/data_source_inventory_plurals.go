@@ -112,7 +112,7 @@ func (d *radiusProfilesDataSource) Read(ctx context.Context, request datasource.
 		})
 	}
 	state.RadiusProfiles = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_device_tags ---
@@ -201,7 +201,7 @@ func (d *deviceTagsDataSource) Read(ctx context.Context, request datasource.Read
 		})
 	}
 	state.DeviceTags = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_vpn_servers ---
@@ -305,7 +305,7 @@ func (d *vpnServersDataSource) Read(ctx context.Context, request datasource.Read
 		})
 	}
 	state.VPNServers = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_site_to_site_vpn_tunnels ---
@@ -403,7 +403,7 @@ func (d *siteToSiteVPNTunnelsDataSource) Read(ctx context.Context, request datas
 		})
 	}
 	state.SiteToSiteVPNTunnels = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_dpi_applications ---
@@ -482,7 +482,7 @@ func (d *dpiApplicationsDataSource) Read(ctx context.Context, request datasource
 		})
 	}
 	state.DPIApplications = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_dpi_application_categories ---
@@ -563,7 +563,7 @@ func (d *dpiApplicationCategoriesDataSource) Read(ctx context.Context, request d
 		})
 	}
 	state.DPIApplicationCategories = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_countries ---
@@ -642,7 +642,7 @@ func (d *countriesDataSource) Read(ctx context.Context, request datasource.ReadR
 		})
 	}
 	state.Countries = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_wans ---
@@ -723,7 +723,7 @@ func (d *wansDataSource) Read(ctx context.Context, request datasource.ReadReques
 		})
 	}
 	state.WANs = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_switch_stacks ---
@@ -837,7 +837,7 @@ func (d *switchStacksDataSource) Read(ctx context.Context, request datasource.Re
 		})
 	}
 	state.SwitchStacks = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 // --- unifi_mc_lag_domains ---
@@ -932,5 +932,5 @@ func (d *mcLagDomainsDataSource) Read(ctx context.Context, request datasource.Re
 		})
 	}
 	state.McLagDomains = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }

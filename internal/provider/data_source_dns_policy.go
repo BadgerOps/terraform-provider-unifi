@@ -161,5 +161,5 @@ func (d *dnsPolicyDataSource) Read(ctx context.Context, request datasource.ReadR
 		TTLSeconds:       nullableInt64(policy.TTLSeconds),
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &model)
 }

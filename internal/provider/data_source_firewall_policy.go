@@ -120,7 +120,7 @@ func (d *firewallPolicyDataSource) Read(ctx context.Context, request datasource.
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &model)
 }
 
 type resourceFirewallPolicySchemaHolder struct{}

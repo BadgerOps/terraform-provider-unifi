@@ -105,7 +105,7 @@ func (d *wanDataSource) Read(ctx context.Context, request datasource.ReadRequest
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesWANLookup(state wanDataSourceModel, wan client.WAN) bool {

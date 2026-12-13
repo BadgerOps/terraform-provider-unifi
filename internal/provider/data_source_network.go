@@ -136,7 +136,7 @@ func (d *networkDataSource) Read(ctx context.Context, request datasource.ReadReq
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesNetwork(state networkDataSourceModel, network client.Network) bool {

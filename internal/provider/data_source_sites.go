@@ -110,5 +110,5 @@ func (d *sitesDataSource) Read(ctx context.Context, request datasource.ReadReque
 	}
 
 	state.Sites = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
