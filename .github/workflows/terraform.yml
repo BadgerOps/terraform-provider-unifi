@@ -20,7 +20,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Jobs below run on a self-hosted runner when the repository variable
-# LINUX_RUNNER holds a JSON label list (e.g. ["self-hosted","linux","x64"]),
+# LINUX_RUNNER holds a JSON label list (e.g.
+# ["self-hosted","linux","x64","runners-tfprovider"]; the image is
+# .github/runners/provider.Dockerfile),
 # but only for pushes to master and pull requests the repository owner opened
 # from a branch in this repository. Fork pull requests, pull requests opened by
 # bots or other collaborators, and release validation (workflow_call from
