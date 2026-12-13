@@ -169,11 +169,8 @@ func (r *firewallZoneResource) ImportState(ctx context.Context, request resource
 func (r *firewallZoneResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, firewallZone *client.FirewallZone) {
 	model, diagnostics := buildFirewallZoneStateModel(ctx, siteID, firewallZone)
 	diags.Append(diagnostics...)
-	if diags.HasError() {
-		return
-	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func buildFirewallZoneStateModel(ctx context.Context, siteID types.String, firewallZone *client.FirewallZone) (firewallZoneResourceModel, diag.Diagnostics) {

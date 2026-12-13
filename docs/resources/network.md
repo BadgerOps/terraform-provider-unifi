@@ -3,12 +3,12 @@
 page_title: "unifi_network Resource - unifi"
 subcategory: ""
 description: |-
-  Manage a UniFi network using the current integration API network model.
+  Manage a UniFi network using the current integration API network model. Updates read the existing controller network before sending PUT so unmodelled controller settings (such as IPv6 configuration, outbound NAT configuration, and unmodelled DHCP options like NTP, PXE, option 43, TFTP, time offset, WPAD, and WINS) are preserved intact. Clearing a modelled optional attribute removes it on update; changing management or DHCP mode drops unmodelled settings that are invalid for the new mode.
 ---
 
 # unifi_network (Resource)
 
-Manage a UniFi network using the current integration API network model.
+Manage a UniFi network using the current integration API network model. Updates read the existing controller network before sending PUT so unmodelled controller settings (such as IPv6 configuration, outbound NAT configuration, and unmodelled DHCP options like NTP, PXE, option 43, TFTP, time offset, WPAD, and WINS) are preserved intact. Clearing a modelled optional attribute removes it on update; changing `management` or DHCP `mode` drops unmodelled settings that are invalid for the new mode.
 
 ## Example Usage
 

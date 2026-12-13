@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	frameworkpath "github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -29,6 +30,16 @@ func configureResource(request resource.ConfigureRequest, response *resource.Con
 	}
 
 	return providerData
+}
+
+// setStateIfNoError writes model to Terraform state only when diagnostics
+// contain no errors, preventing partial or invalid flattened models from
+// overwriting prior state.
+func setStateIfNoError(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, model any) {
+	if diags.HasError() {
+		return
+	}
+	diags.Append(state.Set(ctx, model)...)
 }
 
 func parseCompositeImportID(raw string) (string, string, error) {
@@ -448,6 +459,12 @@ func isIPv4Address(value string) bool {
 	return err == nil && address.Is4()
 }
 
+// isIPv6Address reports whether value is a single IPv6 address (excluding IPv4-mapped IPv6).
+func isIPv6Address(value string) bool {
+	address, err := netip.ParseAddr(value)
+	return err == nil && address.Is6() && !address.Is4In6()
+}
+
 // isIPv4Prefix reports whether value is an IPv4 CIDR prefix with no host bits
 // set, the form the controller stores; an unmasked prefix would come back
 // normalised and show as a perpetual diff.
@@ -456,7 +473,82 @@ func isIPv4Prefix(value string) bool {
 	return err == nil && prefix.Addr().Is4() && prefix == prefix.Masked()
 }
 
-var lowerCaseMAC = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+// ipv4AddressValidator accepts a single IPv4 address with no prefix or zone.
+type ipv4AddressValidator struct {
+	allowEmpty bool
+}
+
+func (ipv4AddressValidator) Description(context.Context) string {
+	return "Must be an IPv4 address."
+}
+func (v ipv4AddressValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+func (v ipv4AddressValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	value := req.ConfigValue.ValueString()
+	if v.allowEmpty && value == "" {
+		return
+	}
+	if !isIPv4Address(value) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid "+req.Path.String(), fmt.Sprintf("%s; got %q.", v.Description(ctx), value))
+	}
+}
+
+// ipv6AddressValidator accepts a single IPv6 address with no prefix or zone.
+type ipv6AddressValidator struct {
+	allowEmpty bool
+}
+
+func (ipv6AddressValidator) Description(context.Context) string {
+	return "Must be an IPv6 address."
+}
+func (v ipv6AddressValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+func (v ipv6AddressValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	value := req.ConfigValue.ValueString()
+	if v.allowEmpty && value == "" {
+		return
+	}
+	if !isIPv6Address(value) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid "+req.Path.String(), fmt.Sprintf("%s; got %q.", v.Description(ctx), value))
+	}
+}
+
+// ipAddressValidator accepts a single IPv4 or IPv6 address with no prefix or zone.
+type ipAddressValidator struct {
+	allowEmpty bool
+}
+
+func (ipAddressValidator) Description(context.Context) string {
+	return "Must be an IPv4 or IPv6 address."
+}
+func (v ipAddressValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+func (v ipAddressValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	value := req.ConfigValue.ValueString()
+	if v.allowEmpty && value == "" {
+		return
+	}
+	if !isIPAddress(value) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid "+req.Path.String(), fmt.Sprintf("%s; got %q.", v.Description(ctx), value))
+	}
+}
+
+var (
+	lowerCaseMAC       = regexp.MustCompile(`^[0-9a-f]{2}(:[0-9a-f]{2}){5}$`)
+	caseInsensitiveMAC = regexp.MustCompile(`^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$`)
+)
 
 // lowerCaseMACValidator accepts a MAC address in lower case with colons, the
 // form the controller and an import use, so a configuration can't differ from
@@ -474,4 +566,86 @@ func (v lowerCaseMACValidator) ValidateString(ctx context.Context, req validator
 		return
 	}
 	resp.Diagnostics.AddAttributeError(req.Path, "Invalid MAC address", fmt.Sprintf("%s; got %q.", v.Description(ctx), req.ConfigValue.ValueString()))
+}
+
+// caseInsensitiveMACValidator accepts a colon-separated MAC address in any
+// letter case, preserving compatibility for resources whose identity comparison
+// is case-insensitive.
+type caseInsensitiveMACValidator struct{}
+
+func (caseInsensitiveMACValidator) Description(context.Context) string {
+	return "Must be a MAC address with colons, for example 0c:ea:14:00:00:01"
+}
+func (v caseInsensitiveMACValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+func (v caseInsensitiveMACValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() || caseInsensitiveMAC.MatchString(req.ConfigValue.ValueString()) {
+		return
+	}
+	resp.Diagnostics.AddAttributeError(req.Path, "Invalid MAC address", fmt.Sprintf("%s; got %q.", v.Description(ctx), req.ConfigValue.ValueString()))
+}
+
+// exactlyOneOfDataSourceConfigValidator enforces that exactly one of the
+// specified root attributes is configured on a data source while deferring
+// checks when any candidate selector is unknown at plan time.
+type exactlyOneOfDataSourceConfigValidator struct {
+	paths []frameworkpath.Path
+}
+
+func exactlyOneOfDataSourceConfig(attrNames ...string) datasource.ConfigValidator {
+	paths := make([]frameworkpath.Path, 0, len(attrNames))
+	for _, name := range attrNames {
+		paths = append(paths, frameworkpath.Root(name))
+	}
+	return exactlyOneOfDataSourceConfigValidator{paths: paths}
+}
+
+func (v exactlyOneOfDataSourceConfigValidator) Description(context.Context) string {
+	names := make([]string, 0, len(v.paths))
+	for _, p := range v.paths {
+		names = append(names, fmt.Sprintf("`%s`", p.String()))
+	}
+	if len(names) == 2 {
+		return fmt.Sprintf("Exactly one of %s or %s must be set.", names[0], names[1])
+	}
+	if len(names) > 2 {
+		return fmt.Sprintf("Exactly one of %s, or %s must be set.", strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
+	}
+	return fmt.Sprintf("Attribute %s must be set.", strings.Join(names, ", "))
+}
+
+func (v exactlyOneOfDataSourceConfigValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v exactlyOneOfDataSourceConfigValidator) ValidateDataSource(ctx context.Context, req datasource.ValidateConfigRequest, resp *datasource.ValidateConfigResponse) {
+	var setCount, unknownCount int
+	for _, p := range v.paths {
+		var val attr.Value
+		diags := req.Config.GetAttribute(ctx, p, &val)
+		resp.Diagnostics.Append(diags...)
+		if diags.HasError() {
+			return
+		}
+		if val == nil || val.IsNull() {
+			continue
+		}
+		if val.IsUnknown() {
+			unknownCount++
+			continue
+		}
+		if strVal, ok := val.(types.String); ok && strVal.ValueString() == "" {
+			continue
+		}
+		setCount++
+	}
+
+	if setCount > 1 {
+		resp.Diagnostics.AddError("Conflicting lookup selectors", v.Description(ctx))
+		return
+	}
+	if setCount == 0 && unknownCount == 0 {
+		resp.Diagnostics.AddError("Missing lookup selector", v.Description(ctx))
+	}
 }

@@ -144,7 +144,7 @@ func (r *remoteSyslogResource) apply(ctx context.Context, planned tfsdk.Plan, st
 		return
 	}
 	model := flattenRemoteSyslog(ctx, plan.SiteID, setting, diags)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 // remoteSyslogToConsole reports whether the logs go to the console itself after
@@ -180,7 +180,7 @@ func (r *remoteSyslogResource) Read(ctx context.Context, req resource.ReadReques
 		return
 	}
 	model := flattenRemoteSyslog(ctx, state.SiteID, setting, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves logging as it is: the setting can't be removed, and turning

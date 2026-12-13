@@ -203,7 +203,7 @@ func (r *wanSLAResource) Create(ctx context.Context, req resource.CreateRequest,
 		return
 	}
 	model := flattenWANSLA(plan.SiteID, created, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), created.ID)
 }
 
@@ -224,7 +224,7 @@ func (r *wanSLAResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 	model := flattenWANSLA(state.SiteID, sla, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, state.SiteID.ValueString(), sla.ID)
 }
 
@@ -246,7 +246,7 @@ func (r *wanSLAResource) Update(ctx context.Context, req resource.UpdateRequest,
 		return
 	}
 	model := flattenWANSLA(plan.SiteID, updated, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 	setSiteObjectIdentity(ctx, resp.Identity, &resp.Diagnostics, plan.SiteID.ValueString(), updated.ID)
 }
 

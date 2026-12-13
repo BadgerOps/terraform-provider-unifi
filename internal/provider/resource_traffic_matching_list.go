@@ -309,7 +309,7 @@ func (r *trafficMatchingListResource) writeState(ctx context.Context, state *tfs
 		return
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func buildTrafficMatchingListStateModel(ctx context.Context, siteID types.String, list *client.TrafficMatchingList) (trafficMatchingListResourceModel, diag.Diagnostics) {

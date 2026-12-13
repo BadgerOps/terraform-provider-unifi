@@ -128,7 +128,7 @@ func (r *ntpResource) apply(ctx context.Context, planned tfsdk.Plan, state *tfsd
 		return
 	}
 	model := flattenNTP(ctx, plan.SiteID, setting, diags)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func (r *ntpResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -146,7 +146,7 @@ func (r *ntpResource) Read(ctx context.Context, req resource.ReadRequest, resp *
 		return
 	}
 	model := flattenNTP(ctx, state.SiteID, setting, &resp.Diagnostics)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves the NTP servers as they are: the setting can't be removed.

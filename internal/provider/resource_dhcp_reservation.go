@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
@@ -57,6 +58,7 @@ func (r *dhcpReservationResource) Schema(_ context.Context, _ resource.SchemaReq
 			"site_id": schema.StringAttribute{
 				Required:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.RequiresReplace()},
+				Validators:          []validator.String{stringNotEmpty{}},
 				MarkdownDescription: "Site UUID that owns the reservation. Changing the site replaces the reservation.",
 			},
 			"mac_address": schema.StringAttribute{
@@ -66,10 +68,12 @@ func (r *dhcpReservationResource) Schema(_ context.Context, _ resource.SchemaReq
 					"Changing the MAC address (other than its letter case) replaces the reservation.",
 					"Changing the MAC address (other than its letter case) replaces the reservation.",
 				)},
+				Validators:          []validator.String{caseInsensitiveMACValidator{}},
 				MarkdownDescription: "Client MAC address used to locate the reservation target in the controller client database. If the MAC belongs to an adopted UniFi device, the provider can bootstrap the missing configured-client record before updating the reservation. Changing it (other than its letter case) replaces the reservation: the old one is deleted before the new one is created, because the controller refuses a second client holding the same fixed IP (`api.err.DuplicateFixedIP`).",
 			},
 			"fixed_ip": schema.StringAttribute{
 				Required:            true,
+				Validators:          []validator.String{ipv4AddressValidator{}},
 				MarkdownDescription: "Reserved IPv4 address to assign when the reservation is enabled.",
 			},
 			"enabled": schema.BoolAttribute{
@@ -235,7 +239,7 @@ func (r *dhcpReservationResource) writeState(
 		Enabled:    types.BoolValue(reservation.Enabled),
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func dhcpReservationResourceID(siteID, macAddress string) string {

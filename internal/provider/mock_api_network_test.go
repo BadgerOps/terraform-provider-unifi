@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -38,6 +39,41 @@ func (api *mockUniFiAPI) handleNetworks(writer http.ResponseWriter, request *htt
 func (api *mockUniFiAPI) handleNetwork(writer http.ResponseWriter, request *http.Request, siteID, networkID string) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
+
+	if rawSite, ok := api.rawNetworks[siteID]; ok {
+		if raw, exists := rawSite[networkID]; exists {
+			switch request.Method {
+			case http.MethodGet:
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write(raw)
+			case http.MethodPut:
+				var payload map[string]json.RawMessage
+				api.decodeRequest(writer, request, &payload)
+				var existing map[string]json.RawMessage
+				_ = json.Unmarshal(raw, &existing)
+				idRaw, _ := json.Marshal(networkID)
+				payload["id"] = idRaw
+				if def, hasDefault := existing["default"]; hasDefault {
+					payload["default"] = def
+				}
+				if meta, hasMeta := existing["metadata"]; hasMeta {
+					payload["metadata"] = meta
+				}
+				encoded, _ := json.Marshal(payload)
+				rawSite[networkID] = encoded
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write(encoded)
+			case http.MethodDelete:
+				delete(rawSite, networkID)
+				writer.WriteHeader(http.StatusOK)
+			default:
+				writer.WriteHeader(http.StatusMethodNotAllowed)
+			}
+			return
+		}
+	}
 
 	network, ok := api.networks[siteID][networkID]
 	if !ok {

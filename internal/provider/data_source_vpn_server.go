@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*vpnServerDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*vpnServerDataSource)(nil)
+	_ datasource.DataSource                     = (*vpnServerDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*vpnServerDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*vpnServerDataSource)(nil)
 )
 
 type vpnServerDataSource struct {
@@ -48,6 +49,12 @@ func (d *vpnServerDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 			"enabled": schema.BoolAttribute{Computed: true},
 			"origin":  schema.StringAttribute{Computed: true},
 		},
+	}
+}
+
+func (d *vpnServerDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

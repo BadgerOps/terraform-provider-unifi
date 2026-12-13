@@ -11,7 +11,7 @@ This release hardens the API client and checks configuration at plan time. It is
 ### Upgrade notes
 
 - **Redirects:** the provider now refuses to follow a redirect to a different host or port, or from `https` to `http`, so the API key can't leak to another origin. A same-host `http` → `https` upgrade is still followed. If your `api_url` relies on a cross-host redirect, point it at the final URL.
-- **Plan-time validation:** `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy` and `unifi_traffic_matching_list` now validate at plan time. A config with an empty or whitespace-only `name`, `site_id`, zone ID, `domain` or RADIUS `profile_id` now fails at plan instead of being sent to the controller.
+- **Plan-time validation:** `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy`, `unifi_traffic_matching_list`, `unifi_dhcp_reservation`, and all 20 selector-based data sources now validate at plan time. Configs that previously reached the controller or failed at read time now fail at validate/plan time, including: empty or whitespace-only `name`, `site_id`, zone ID, `domain` or RADIUS `profile_id`; malformed IP, MAC, VLAN, or prefix-length values; whitespace-padded `unifi_dhcp_reservation.mac_address` or `fixed_ip` (previously trimmed); IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) in IP validators; and missing or conflicting lookup selectors (`id`/`name`/etc.) on data sources.
 - **`unifi_firewall_policy_ordering`:** changing `source_zone_id` or `destination_zone_id` now plans a replacement.
 
 ### Security
@@ -26,6 +26,7 @@ This release hardens the API client and checks configuration at plan time. It is
 
 ### Changed
 
+- Added native plan-time schema validators for `unifi_dhcp_reservation` (`site_id`, `mac_address`, `fixed_ip`), `unifi_network` (`vlan_id`, `ipv4_configuration.host_ip_address`, `ipv4_configuration.prefix_length`, and optional `dhcp_configuration` IPv4 fields `start_ip_address`, `end_ip_address`, `gateway_ip_address_override`), and `unifi_dns_policy` (`ipv4_address`, `ipv6_address`, `ip_address`), plus `ConfigValidators` across all 20 selector-based data sources. Optional IP fields on `unifi_network` and `unifi_dns_policy` continue to accept `""`, while malformed values, whitespace-padded `unifi_dhcp_reservation.mac_address` / `fixed_ip` (previously trimmed), IPv4-mapped IPv6 addresses (`::ffff:a.b.c.d`) in IP validators, and missing or conflicting data source selectors now fail at validate/plan time instead of apply/read time. ([#110](https://github.com/BadgerOps/terraform-provider-unifi/pull/110))
 - Plan-time validation (`ValidateConfig` and schema validators) now runs for `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy`, and `unifi_traffic_matching_list` (in addition to `unifi_wifi_broadcast`), accumulating attribute-scoped errors in a single pass while skipping unknown values. Configurations with empty or whitespace-only `name`, `site_id`, zone ID (`source_zone_id`/`destination_zone_id`), `domain`, or RADIUS `profile_id` values, which previously were sent to the controller at apply time, now fail at plan time. ([#100](https://github.com/BadgerOps/terraform-provider-unifi/pull/100))
 - `id` stays known during in-place updates on `unifi_firewall_zone`, `unifi_dhcp_reservation`, `unifi_traffic_matching_list`, `unifi_dns_policy`, `unifi_acl_rule` and `unifi_acl_rule_ordering`, so plans no longer show it, or values derived from it, as "(known after apply)". A schema invariant test now checks every registered resource for a known `id` on update and `RequiresReplace` on its identity attributes. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
 - `unifi_firewall_policy_ordering`: changing `source_zone_id` or `destination_zone_id` now plans a replacement instead of updating the new zone pair in place. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
@@ -33,6 +34,7 @@ This release hardens the API client and checks configuration at plan time. It is
 
 ### Fixed
 
+- `unifi_network` and `unifi_wifi_broadcast`: updates now perform a raw-JSON read-modify-write (`GET` then `PUT`) so unmodelled controller settings (such as IPv6 configuration, outbound NAT, unmodelled DHCP server options, and unmodelled WiFi settings like MLO, mDNS proxy, multicast/client filtering, blackout schedules, and captive portal settings) are preserved instead of silently deleted. Clearing a modelled optional attribute still removes it, read-only fields are stripped before `PUT`, and changing `management`, DHCP `mode`, or WiFi `type` drops incompatible subtype-only unmodelled keys.
 - `unifi_firewall_policy_ordering` is removed from state when the controller reports it not found, instead of failing the read. ([#98](https://github.com/BadgerOps/terraform-provider-unifi/pull/98))
 
 ## [0.7.1] - 2026-12-12

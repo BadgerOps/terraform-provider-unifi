@@ -14,8 +14,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*deviceDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*deviceDataSource)(nil)
+	_ datasource.DataSource                     = (*deviceDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*deviceDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*deviceDataSource)(nil)
 )
 
 type deviceDataSource struct {
@@ -96,6 +97,12 @@ func (d *deviceDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 				ElementType: types.StringType,
 			},
 		},
+	}
+}
+
+func (d *deviceDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name", "mac_address"),
 	}
 }
 

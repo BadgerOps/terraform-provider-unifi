@@ -206,7 +206,7 @@ func (r *wifiBroadcastResource) Metadata(_ context.Context, request resource.Met
 
 func (r *wifiBroadcastResource) Schema(_ context.Context, _ resource.SchemaRequest, response *resource.SchemaResponse) {
 	response.Schema = schema.Schema{
-		MarkdownDescription: "Manage a UniFi WiFi broadcast. Enterprise security references an existing RADIUS profile; `unifi_radius_profile` is a data source because the UniFi Integration API exposes RADIUS profiles as supporting/read-only resources. WPA2 PPSK and Enterprise authentication are separate security modes and must not be assumed to coexist on one broadcast. UniFi responses may omit PPSK passphrases; known state secrets are preserved during refresh, while imported PPSK broadcasts require the passphrases to be supplied in configuration.",
+		MarkdownDescription: "Manage a UniFi WiFi broadcast. Updates read the existing controller broadcast before sending PUT so unmodelled controller settings (such as mDNS proxy, multicast filtering, basic data rates, client filtering, blackout schedules, hotspot/captive portal, MLO, DTIM overrides, and handoff suggestions) are preserved intact. Clearing a modelled optional attribute removes it on update; changing `type` from `STANDARD` to `IOT_OPTIMIZED` drops unmodelled settings that are only valid for `STANDARD` broadcasts. Enterprise security references an existing RADIUS profile; `unifi_radius_profile` is a data source because the UniFi Integration API exposes RADIUS profiles as supporting/read-only resources. WPA2 PPSK and Enterprise authentication are separate security modes and must not be assumed to coexist on one broadcast. UniFi responses may omit PPSK passphrases; known state secrets are preserved during refresh, while imported PPSK broadcasts require the passphrases to be supplied in configuration.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed: true,
@@ -1185,11 +1185,7 @@ func validateWifiPresharedKeys(ctx context.Context, value types.List, at path.Pa
 func (r *wifiBroadcastResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, broadcast *client.WifiBroadcast) {
 	model, diagnostics := buildWifiBroadcastStateModel(ctx, siteID, broadcast)
 	diags.Append(diagnostics...)
-	if diags.HasError() {
-		return
-	}
-
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 // writeStateFromPlan writes API state after create/update, keeping optional
@@ -1204,7 +1200,7 @@ func (r *wifiBroadcastResource) writeStateFromPlan(ctx context.Context, state *t
 	}
 
 	preserveNullOptionalWifiAttrs(&model, plan)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func preserveNullOptionalWifiAttrs(model *wifiBroadcastResourceModel, plan wifiBroadcastResourceModel) {

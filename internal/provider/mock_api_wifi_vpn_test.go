@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -35,6 +36,38 @@ func (api *mockUniFiAPI) handleWifiBroadcasts(writer http.ResponseWriter, reques
 func (api *mockUniFiAPI) handleWifiBroadcast(writer http.ResponseWriter, request *http.Request, siteID, broadcastID string) {
 	api.mu.Lock()
 	defer api.mu.Unlock()
+
+	if rawSite, ok := api.rawWifiBroadcasts[siteID]; ok {
+		if raw, exists := rawSite[broadcastID]; exists {
+			switch request.Method {
+			case http.MethodGet:
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write(raw)
+			case http.MethodPut:
+				var payload map[string]json.RawMessage
+				api.decodeRequest(writer, request, &payload)
+				var existing map[string]json.RawMessage
+				_ = json.Unmarshal(raw, &existing)
+				idRaw, _ := json.Marshal(broadcastID)
+				payload["id"] = idRaw
+				if meta, hasMeta := existing["metadata"]; hasMeta {
+					payload["metadata"] = meta
+				}
+				encoded, _ := json.Marshal(payload)
+				rawSite[broadcastID] = encoded
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusOK)
+				_, _ = writer.Write(encoded)
+			case http.MethodDelete:
+				delete(rawSite, broadcastID)
+				writer.WriteHeader(http.StatusOK)
+			default:
+				writer.WriteHeader(http.StatusMethodNotAllowed)
+			}
+			return
+		}
+	}
 
 	broadcast, ok := api.wifiBroadcasts[siteID][broadcastID]
 	if !ok {

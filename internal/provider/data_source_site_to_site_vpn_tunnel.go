@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*siteToSiteVPNTunnelDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*siteToSiteVPNTunnelDataSource)(nil)
+	_ datasource.DataSource                     = (*siteToSiteVPNTunnelDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*siteToSiteVPNTunnelDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*siteToSiteVPNTunnelDataSource)(nil)
 )
 
 type siteToSiteVPNTunnelDataSource struct {
@@ -46,6 +47,12 @@ func (d *siteToSiteVPNTunnelDataSource) Schema(_ context.Context, _ datasource.S
 			"type":    schema.StringAttribute{Computed: true},
 			"origin":  schema.StringAttribute{Computed: true},
 		},
+	}
+}
+
+func (d *siteToSiteVPNTunnelDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

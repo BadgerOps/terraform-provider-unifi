@@ -95,10 +95,12 @@ func (r *dnsPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Validators: []validator.String{stringNotEmpty{}},
 			},
 			"ipv4_address": schema.StringAttribute{
-				Optional: true,
+				Optional:   true,
+				Validators: []validator.String{ipv4AddressValidator{allowEmpty: true}},
 			},
 			"ipv6_address": schema.StringAttribute{
-				Optional: true,
+				Optional:   true,
+				Validators: []validator.String{ipv6AddressValidator{allowEmpty: true}},
 			},
 			"target_domain": schema.StringAttribute{
 				Optional: true,
@@ -128,7 +130,8 @@ func (r *dnsPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional: true,
 			},
 			"ip_address": schema.StringAttribute{
-				Optional: true,
+				Optional:   true,
+				Validators: []validator.String{ipAddressValidator{allowEmpty: true}},
 			},
 			"ttl_seconds": schema.Int64Attribute{
 				Optional: true,
@@ -361,7 +364,7 @@ func validateDNSRecordFields(model dnsPolicyResourceModel, typeValue string, req
 
 func (r *dnsPolicyResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, dnsPolicy *client.DNSPolicy) {
 	model := buildDNSPolicyStateModel(siteID, dnsPolicy)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func buildDNSPolicyStateModel(siteID types.String, dnsPolicy *client.DNSPolicy) dnsPolicyResourceModel {
