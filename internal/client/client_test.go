@@ -106,8 +106,102 @@ func TestNewRequestTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New() error = %v", err)
 			}
-			if apiClient.httpClient.Timeout != testCase.expected {
-				t.Fatalf("httpClient.Timeout = %v, want %v", apiClient.httpClient.Timeout, testCase.expected)
+			if apiClient.httpClient.Timeout != 0 {
+				t.Fatalf("httpClient.Timeout = %v, want 0 (per-attempt timeout is enforced by retryRoundTripper)", apiClient.httpClient.Timeout)
+			}
+			rt, ok := apiClient.httpClient.Transport.(*retryRoundTripper)
+			if !ok {
+				t.Fatalf("httpClient.Transport = %T, want *retryRoundTripper", apiClient.httpClient.Transport)
+			}
+			if rt.attemptTimeout != testCase.expected {
+				t.Fatalf("retryRoundTripper.attemptTimeout = %v, want %v", rt.attemptTimeout, testCase.expected)
+			}
+		})
+	}
+}
+
+func TestNewRetryConfig(t *testing.T) {
+	t.Parallel()
+
+	intPtr := func(v int) *int { return &v }
+
+	testCases := []struct {
+		name           string
+		maxRetries     *int
+		minWait        time.Duration
+		maxWait        time.Duration
+		wantMaxRetries int
+		wantMinWait    time.Duration
+		wantMaxWait    time.Duration
+		wantErr        bool
+	}{
+		{
+			name:           "defaults",
+			wantMaxRetries: DefaultMaxRetries,
+			wantMinWait:    DefaultRetryMinWait,
+			wantMaxWait:    DefaultRetryMaxWait,
+		},
+		{
+			name:           "explicit zero retries disables retries",
+			maxRetries:     intPtr(0),
+			minWait:        2 * time.Second,
+			maxWait:        10 * time.Second,
+			wantMaxRetries: 0,
+			wantMinWait:    2 * time.Second,
+			wantMaxWait:    10 * time.Second,
+		},
+		{
+			name:       "negative max_retries rejected",
+			maxRetries: intPtr(-1),
+			wantErr:    true,
+		},
+		{
+			name:    "negative min_wait rejected",
+			minWait: -time.Second,
+			wantErr: true,
+		},
+		{
+			name:    "negative max_wait rejected",
+			maxWait: -time.Second,
+			wantErr: true,
+		},
+		{
+			name:    "min_wait greater than max_wait rejected",
+			minWait: 10 * time.Second,
+			maxWait: 5 * time.Second,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			apiClient, err := New(Config{
+				BaseURL:      "https://unifi.example.com",
+				APIKey:       "key",
+				MaxRetries:   tc.maxRetries,
+				RetryMinWait: tc.minWait,
+				RetryMaxWait: tc.maxWait,
+			})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("New() error = nil, want error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			rt, ok := apiClient.httpClient.Transport.(*retryRoundTripper)
+			if !ok {
+				t.Fatalf("httpClient.Transport = %T, want *retryRoundTripper", apiClient.httpClient.Transport)
+			}
+			if rt.maxRetries != tc.wantMaxRetries || rt.minWait != tc.wantMinWait || rt.maxWait != tc.wantMaxWait {
+				t.Fatalf("retry config = (%d, %v, %v), want (%d, %v, %v)",
+					rt.maxRetries, rt.minWait, rt.maxWait,
+					tc.wantMaxRetries, tc.wantMinWait, tc.wantMaxWait)
 			}
 		})
 	}

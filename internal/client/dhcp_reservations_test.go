@@ -401,3 +401,137 @@ func TestUpsertAndDeleteDHCPReservation(t *testing.T) {
 		}
 	})
 }
+
+func TestUpsertDHCPReservationCachesNetworkPrefixesAcrossConcurrentCalls(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu             sync.Mutex
+		listSitesHits  int
+		listNetHits    int
+		getNetHits     = map[string]int{}
+		storedByClient = map[string]dhcpReservationUpdateRequest{}
+	)
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites":
+			listSitesHits++
+			writeJSON(t, w, http.StatusOK, map[string]any{
+				"totalCount": 1,
+				"data":       []map[string]any{{"id": testSiteID, "internalReference": "default", "name": "Default"}},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/proxy/network/api/s/default/rest/user":
+			writeJSON(t, w, http.StatusOK, map[string]any{
+				"meta": map[string]any{"rc": "ok"},
+				"data": []map[string]any{
+					{"_id": "client-1", "mac": "02:00:00:00:00:01", "fixed_ip": "192.0.2.10", "use_fixedip": true},
+					{"_id": "client-2", "mac": "02:00:00:00:00:02", "fixed_ip": "192.0.2.11", "use_fixedip": true},
+					{"_id": "client-3", "mac": "02:00:00:00:00:03", "fixed_ip": "198.51.100.12", "use_fixedip": true},
+					{"_id": "client-4", "mac": "02:00:00:00:00:04", "fixed_ip": "198.51.100.13", "use_fixedip": true},
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+testSiteID+"/networks":
+			listNetHits++
+			writeJSON(t, w, http.StatusOK, map[string]any{
+				"totalCount": 2,
+				"data": []map[string]any{
+					{"id": testResourceID, "name": "Corp"},
+					{"id": testResourceID2, "name": "IoT"},
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+testSiteID+"/networks/"+testResourceID:
+			getNetHits[testResourceID]++
+			writeJSON(t, w, http.StatusOK, Network{
+				ID:                testResourceID,
+				Name:              "Corp",
+				IPv4Configuration: &IPv4Configuration{HostIPAddress: "192.0.2.1", PrefixLength: 24},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+testSiteID+"/networks/"+testResourceID2:
+			getNetHits[testResourceID2]++
+			writeJSON(t, w, http.StatusOK, Network{
+				ID:                testResourceID2,
+				Name:              "IoT",
+				IPv4Configuration: &IPv4Configuration{HostIPAddress: "198.51.100.1", PrefixLength: 24},
+			})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/proxy/network/api/s/default/rest/user/"):
+			var payload dhcpReservationUpdateRequest
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Errorf("decode put payload: %v", err)
+			}
+			storedByClient[payload.ClientID] = payload
+			writeJSON(t, w, http.StatusOK, map[string]any{"meta": map[string]any{"rc": "ok"}, "data": []any{}})
+		case r.Method == http.MethodDelete && r.URL.Path == "/integration/v1/sites/"+testSiteID+"/networks/"+testResourceID2:
+			w.WriteHeader(http.StatusOK)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	type job struct {
+		clientID string
+		mac      string
+		ip       string
+		wantNet  string
+	}
+	jobs := []job{
+		{clientID: "client-1", mac: "02:00:00:00:00:01", ip: "192.0.2.10", wantNet: testResourceID},
+		{clientID: "client-2", mac: "02:00:00:00:00:02", ip: "192.0.2.11", wantNet: testResourceID},
+		{clientID: "client-3", mac: "02:00:00:00:00:03", ip: "198.51.100.12", wantNet: testResourceID2},
+		{clientID: "client-4", mac: "02:00:00:00:00:04", ip: "198.51.100.13", wantNet: testResourceID2},
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, len(jobs))
+	for _, j := range jobs {
+		j := j
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := c.UpsertDHCPReservation(context.Background(), testSiteID, j.mac, j.ip, true); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("UpsertDHCPReservation() error = %v", err)
+	}
+
+	mu.Lock()
+	if listSitesHits != 1 {
+		t.Fatalf("ListSites called %d times, want 1", listSitesHits)
+	}
+	if listNetHits != 1 {
+		t.Fatalf("ListNetworks called %d times, want 1", listNetHits)
+	}
+	if getNetHits[testResourceID] != 1 || getNetHits[testResourceID2] != 1 {
+		t.Fatalf("GetNetwork hits = %v, want 1 per network", getNetHits)
+	}
+	for _, j := range jobs {
+		got := storedByClient[j.clientID]
+		if got.NetworkID == nil || *got.NetworkID != j.wantNet {
+			t.Fatalf("client %s PUT network_id = %v, want %s", j.clientID, got.NetworkID, j.wantNet)
+		}
+	}
+	mu.Unlock()
+
+	// Deleting a network invalidates the prefix cache so the next reservation refreshes it.
+	if err := c.DeleteNetwork(context.Background(), testSiteID, testResourceID2); err != nil {
+		t.Fatalf("DeleteNetwork() error = %v", err)
+	}
+	if _, err := c.UpsertDHCPReservation(context.Background(), testSiteID, "02:00:00:00:00:01", "192.0.2.10", true); err != nil {
+		t.Fatalf("UpsertDHCPReservation() after DeleteNetwork error = %v", err)
+	}
+
+	mu.Lock()
+	if listNetHits != 2 {
+		t.Fatalf("ListNetworks called %d times after invalidation, want 2", listNetHits)
+	}
+	mu.Unlock()
+}

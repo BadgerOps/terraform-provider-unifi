@@ -1,9 +1,15 @@
 package client
 
 import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"syscall"
 )
 
 type Error struct {
@@ -60,4 +66,92 @@ func (e *MissingClientError) Error() string {
 func IsMissingClient(err error) bool {
 	var missingClientErr *MissingClientError
 	return errors.As(err, &missingClientErr)
+}
+
+// isRetryableStatusCode reports whether an HTTP status code represents a
+// transient controller or proxy condition worth retrying. Permanent 4xx errors
+// (400, 401, 403, 404, 409, 422) and 500 responses return false.
+func isRetryableStatusCode(statusCode int) bool {
+	switch statusCode {
+	case http.StatusTooManyRequests,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsTransient reports whether err represents a transient HTTP status (429, 502,
+// 503, 504) or transient transport failure (connection reset, unexpected EOF,
+// or timeout). Caller cancellations and permanent API/TLS errors return false.
+func IsTransient(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+
+	var clientErr *Error
+	if errors.As(err, &clientErr) {
+		return isRetryableStatusCode(clientErr.StatusCode)
+	}
+
+	return isTransientTransportError(err)
+}
+
+func isTransientTransportError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+
+	// Never retry TLS/certificate verification failures.
+	var (
+		unknownAuthorityErr x509.UnknownAuthorityError
+		certInvalidErr      x509.CertificateInvalidError
+		hostnameErr         x509.HostnameError
+		tlsRecordErr        tls.RecordHeaderError
+	)
+	if errors.As(err, &unknownAuthorityErr) ||
+		errors.As(err, &certInvalidErr) ||
+		errors.As(err, &hostnameErr) ||
+		errors.As(err, &tlsRecordErr) {
+		return false
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.ECONNABORTED) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ETIMEDOUT) ||
+		errors.Is(err, syscall.ENETUNREACH) ||
+		errors.Is(err, syscall.EHOSTUNREACH) {
+		return true
+	}
+
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+
+	return false
+}
+
+// isPreSendDialError reports whether err is a transient failure that occurred
+// while dialing the TCP connection, before any HTTP request bytes were sent.
+// This allows safe retries of non-idempotent POST requests when the controller
+// is unreachable during a restart or reprovisioning window.
+func isPreSendDialError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+
+	var opErr *net.OpError
+	if !errors.As(err, &opErr) || opErr.Op != "dial" {
+		return false
+	}
+
+	return isTransientTransportError(err)
 }

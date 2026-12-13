@@ -30,6 +30,9 @@ type providerModel struct {
 	APIKey                types.String `tfsdk:"api_key"`
 	AllowInsecure         types.Bool   `tfsdk:"allow_insecure"`
 	RequestTimeoutSeconds types.Int64  `tfsdk:"request_timeout_seconds"`
+	MaxRetries            types.Int64  `tfsdk:"max_retries"`
+	RetryMinWaitSeconds   types.Int64  `tfsdk:"retry_min_wait_seconds"`
+	RetryMaxWaitSeconds   types.Int64  `tfsdk:"retry_max_wait_seconds"`
 	TLSCertSHA256         types.String `tfsdk:"tls_certificate_sha256"`
 }
 
@@ -67,7 +70,19 @@ func (p *unifiProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp
 			},
 			"request_timeout_seconds": schema.Int64Attribute{
 				Optional:            true,
-				MarkdownDescription: "Timeout applied to each HTTP request to the controller, in seconds. Defaults to `30`. Raise it when the controller reprovisions devices mid-apply: a UniFi Network application can stop answering its API for minutes after a WiFi change, and the default leaves a plan or apply failing with `context deadline exceeded` partway through.",
+				MarkdownDescription: "Timeout applied to each HTTP request attempt to the controller, in seconds. Defaults to `30`. Because retries apply this timeout per attempt, one logical request can take up to `(max_retries + 1) * request_timeout_seconds` plus retry backoff (with defaults: up to 5 attempts × 30s plus backoff). Raise it when the controller reprovisions devices mid-apply: a UniFi Network application can stop answering its API for minutes after a WiFi change, and the default leaves a plan or apply failing with `context deadline exceeded` partway through.",
+			},
+			"max_retries": schema.Int64Attribute{
+				Optional:            true,
+				MarkdownDescription: "Maximum number of retry attempts for transient HTTP errors (`429`, `502`, `503`, `504`) and transport failures (connection resets, unexpected EOF, per-attempt timeouts). Defaults to `4` (up to 5 total attempts, so worst-case wall time per logical request is `(max_retries + 1) * request_timeout_seconds` plus backoff). Set to `0` to disable retries.",
+			},
+			"retry_min_wait_seconds": schema.Int64Attribute{
+				Optional:            true,
+				MarkdownDescription: "Minimum wait ceiling in seconds for exponential backoff with full jitter between retries. Defaults to `1`.",
+			},
+			"retry_max_wait_seconds": schema.Int64Attribute{
+				Optional:            true,
+				MarkdownDescription: "Maximum wait in seconds for exponential backoff and `Retry-After` delays between retries. Defaults to `30`.",
 			},
 			"tls_certificate_sha256": schema.StringAttribute{
 				Optional:            true,
@@ -92,6 +107,9 @@ func (p *unifiProvider) Configure(ctx context.Context, request provider.Configur
 		{name: "api_key", unknown: data.APIKey.IsUnknown()},
 		{name: "allow_insecure", unknown: data.AllowInsecure.IsUnknown()},
 		{name: "request_timeout_seconds", unknown: data.RequestTimeoutSeconds.IsUnknown()},
+		{name: "max_retries", unknown: data.MaxRetries.IsUnknown()},
+		{name: "retry_min_wait_seconds", unknown: data.RetryMinWaitSeconds.IsUnknown()},
+		{name: "retry_max_wait_seconds", unknown: data.RetryMaxWaitSeconds.IsUnknown()},
 		{name: "tls_certificate_sha256", unknown: data.TLSCertSHA256.IsUnknown()},
 	}
 	for _, attr := range unknownAttributes {
@@ -120,6 +138,46 @@ func (p *unifiProvider) Configure(ctx context.Context, request provider.Configur
 		requestTimeout = time.Duration(seconds) * time.Second
 	}
 
+	var maxRetries *int
+	if !data.MaxRetries.IsNull() {
+		retries := data.MaxRetries.ValueInt64()
+		if retries < 0 {
+			response.Diagnostics.AddError(
+				"Invalid max_retries",
+				fmt.Sprintf("max_retries must be at least 0, got %d.", retries),
+			)
+			return
+		}
+		retriesInt := int(retries)
+		maxRetries = &retriesInt
+	}
+
+	var retryMinWait time.Duration
+	if !data.RetryMinWaitSeconds.IsNull() {
+		seconds := data.RetryMinWaitSeconds.ValueInt64()
+		if seconds < 1 {
+			response.Diagnostics.AddError(
+				"Invalid retry_min_wait_seconds",
+				fmt.Sprintf("retry_min_wait_seconds must be at least 1 second, got %d.", seconds),
+			)
+			return
+		}
+		retryMinWait = time.Duration(seconds) * time.Second
+	}
+
+	var retryMaxWait time.Duration
+	if !data.RetryMaxWaitSeconds.IsNull() {
+		seconds := data.RetryMaxWaitSeconds.ValueInt64()
+		if seconds < 1 {
+			response.Diagnostics.AddError(
+				"Invalid retry_max_wait_seconds",
+				fmt.Sprintf("retry_max_wait_seconds must be at least 1 second, got %d.", seconds),
+			)
+			return
+		}
+		retryMaxWait = time.Duration(seconds) * time.Second
+	}
+
 	apiClient, err := client.New(client.Config{
 		BaseURL:              data.APIURL.ValueString(),
 		APIKey:               data.APIKey.ValueString(),
@@ -127,6 +185,9 @@ func (p *unifiProvider) Configure(ctx context.Context, request provider.Configur
 		TLSCertificateSHA256: data.TLSCertSHA256.ValueString(),
 		UserAgent:            fmt.Sprintf("terraform-provider-unifi/%s", p.version),
 		RequestTimeout:       requestTimeout,
+		MaxRetries:           maxRetries,
+		RetryMinWait:         retryMinWait,
+		RetryMaxWait:         retryMaxWait,
 	})
 	if err != nil {
 		response.Diagnostics.AddError("Unable to configure UniFi client", err.Error())

@@ -47,7 +47,10 @@ Optional provider settings:
 | `api_key` (required, sensitive) | Integration API key from the UniFi Network UI |
 | `api_url` (required) | Base controller URL (see table above) |
 | `allow_insecure` | Skip TLS verify — lab / self-signed only |
-| `request_timeout_seconds` | Per-request HTTP timeout (default `30`). Raise it when UniFi stops answering during device reprovision after WiFi or similar changes; otherwise applies can fail mid-run with `context deadline exceeded` |
+| `request_timeout_seconds` | Per-attempt HTTP timeout (default `30`). With retries, one logical request can take up to `(max_retries + 1) * request_timeout_seconds` plus backoff (defaults: up to 5 × 30s plus backoff). Raise it when UniFi stops answering during device reprovision after WiFi or similar changes; otherwise applies can fail mid-run with `context deadline exceeded` |
+| `max_retries` | Maximum retry attempts for transient HTTP errors (`429`, `502`, `503`, `504`) and transport failures (default `4`, up to 5 total attempts; set `0` to disable) |
+| `retry_min_wait_seconds` | Minimum wait ceiling in seconds for exponential backoff with full jitter between retries (default `1`) |
+| `retry_max_wait_seconds` | Maximum wait in seconds for exponential backoff and `Retry-After` delays between retries (default `30`) |
 
 ~> There are **no** provider-level environment variable defaults for `api_url` / `api_key` today. Pass them in the `provider` block (or via Terraform variable interpolation from your secret store).
 
