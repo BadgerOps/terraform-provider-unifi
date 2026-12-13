@@ -89,7 +89,7 @@ func (r *deviceManagementNetworkResource) apply(ctx context.Context, planned tfs
 	}
 	model, d := flattenDeviceManagementNetwork(siteID, plan.DeviceMAC.ValueString(), stored, legacyIDs)
 	diags.Append(d...)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func (r *deviceManagementNetworkResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -115,7 +115,7 @@ func (r *deviceManagementNetworkResource) Read(ctx context.Context, req resource
 	}
 	model, d := flattenDeviceManagementNetwork(siteID, state.DeviceMAC.ValueString(), stored, legacyIDs)
 	resp.Diagnostics.Append(d...)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &resp.State, &resp.Diagnostics, &model)
 }
 
 // Delete leaves the device in its network: there is no neutral value to go

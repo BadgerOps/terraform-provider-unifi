@@ -233,5 +233,5 @@ func flattenPortForward(siteID types.String, rule *client.PortForward) portForwa
 
 func writePortForwardState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, rule *client.PortForward) {
 	model := flattenPortForward(siteID, rule)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }

@@ -331,7 +331,7 @@ func (r *trafficMatchingListResource) writeState(ctx context.Context, state *tfs
 		IPv6Addresses: ipv6Addresses,
 	}
 
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func validateTrafficMatchingListLookup(id, name types.String) error {
