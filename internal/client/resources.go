@@ -506,7 +506,7 @@ func overlayModelledFields(
 	encoded map[string]json.RawMessage,
 	modelledKeys []string,
 ) map[string]json.RawMessage {
-	merged := make(map[string]json.RawMessage, len(existing)+len(encoded))
+	merged := make(map[string]json.RawMessage)
 	for key, value := range existing {
 		merged[key] = value
 	}
