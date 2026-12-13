@@ -18,6 +18,10 @@ func (api *mockUniFiAPI) handleLegacyHTTP(writer http.ResponseWriter, request *h
 		api.handleSiteSetting(writer, request, segments)
 		return
 	}
+	if len(segments) >= 4 && segments[0] == "s" && segments[2] == "rest" && segments[3] == "networkconf" && request.Method != http.MethodGet {
+		api.handleNetworkconfWrites(writer, request, segments)
+		return
+	}
 	if len(segments) >= 4 && segments[0] == "s" && ((segments[2] == "stat" || segments[2] == "rest") && segments[3] == "device" || segments[2] == "rest" && segments[3] == "networkconf") {
 		api.handleLegacyDevices(writer, request, segments)
 		return
