@@ -62,6 +62,10 @@ func newLegacyCache() *legacyCache {
 	}
 }
 
+func shouldRetryCoalescedLookup(callErr, callerErr error) bool {
+	return callerErr == nil && (errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded))
+}
+
 func (c *Client) resolveLegacySiteReference(ctx context.Context, siteID string) (string, error) {
 	for {
 		c.cache.mu.Lock()
@@ -74,7 +78,7 @@ func (c *Client) resolveLegacySiteReference(ctx context.Context, siteID string) 
 			select {
 			case <-call.done:
 				if call.err != nil {
-					if errors.Is(call.err, context.Canceled) && ctx.Err() == nil {
+					if shouldRetryCoalescedLookup(call.err, ctx.Err()) {
 						continue
 					}
 					return "", call.err
@@ -177,6 +181,7 @@ func (c *Client) forgetLegacyNetworks(siteID string) {
 	c.cache.networkGeneration[siteID]++
 	delete(c.cache.networkPrefixes, siteID)
 	c.cache.networkPrefixGeneration[siteID]++
+	delete(c.cache.prefixLookups, siteID)
 	c.cache.mu.Unlock()
 }
 
@@ -195,7 +200,7 @@ func (c *Client) cachedNetworkPrefixes(ctx context.Context, siteID string) ([]ne
 			select {
 			case <-call.done:
 				if call.err != nil {
-					if errors.Is(call.err, context.Canceled) && ctx.Err() == nil {
+					if shouldRetryCoalescedLookup(call.err, ctx.Err()) {
 						continue
 					}
 					return nil, call.err
@@ -219,7 +224,9 @@ func (c *Client) cachedNetworkPrefixes(ctx context.Context, siteID string) ([]ne
 		if err == nil && c.cache.networkPrefixGeneration[siteID] == generation {
 			c.cache.networkPrefixes[siteID] = entries
 		}
-		delete(c.cache.prefixLookups, siteID)
+		if c.cache.prefixLookups[siteID] == call {
+			delete(c.cache.prefixLookups, siteID)
+		}
 		close(call.done)
 		c.cache.mu.Unlock()
 

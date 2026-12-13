@@ -2,12 +2,14 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const cacheTestNetwork = "22222222-2222-2222-2222-222222222222"
@@ -308,4 +310,232 @@ func TestLegacyDeviceReadErrors(t *testing.T) {
 			t.Fatalf("expected not found, got %v", err)
 		}
 	})
+}
+
+// Regression test: forgetLegacyNetworks must drop any in-flight prefix lookup
+// so callers arriving after a network write start a fresh lookup instead of
+// joining the pre-write lookup and receiving stale prefixes.
+func TestCachedNetworkPrefixesInvalidationDropsInFlightLookup(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var listNetworksCalls int
+	firstStarted := make(chan struct{}, 1)
+	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() { close(releaseFirst) })
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+ipsSuppressionTestSite+"/networks":
+			mu.Lock()
+			listNetworksCalls++
+			callNum := listNetworksCalls
+			mu.Unlock()
+			if callNum == 1 {
+				firstStarted <- struct{}{}
+				<-releaseFirst
+				_, _ = fmt.Fprint(w, `{"data":[],"totalCount":0}`)
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"`+cacheTestNetwork+`","name":"NewNet"}],"totalCount":1}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+ipsSuppressionTestSite+"/networks/"+cacheTestNetwork:
+			_, _ = fmt.Fprint(w, `{"id":"`+cacheTestNetwork+`","name":"NewNet","ipv4Configuration":{"hostIpAddress":"10.20.30.1","prefixLength":24}}`)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(release)
+
+	zeroRetries := 0
+	c, err := New(Config{BaseURL: server.URL, APIKey: "fake-api-key", MaxRetries: &zeroRetries})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type lookupResult struct {
+		entries []networkPrefixEntry
+		err     error
+	}
+	firstDone := make(chan lookupResult, 1)
+	go func() {
+		entries, err := c.cachedNetworkPrefixes(context.Background(), ipsSuppressionTestSite)
+		firstDone <- lookupResult{entries: entries, err: err}
+	}()
+
+	// Wait until the pre-write lookup is in flight, then invalidate (standing in for CreateNetwork).
+	<-firstStarted
+	c.forgetLegacyNetworks(ipsSuppressionTestSite)
+
+	// A post-write lookup started while the first is still in flight must not join
+	// the stale lookup; it must issue a fresh ListNetworks call and see cacheTestNetwork.
+	postWriteEntries, err := c.cachedNetworkPrefixes(context.Background(), ipsSuppressionTestSite)
+	if err != nil {
+		t.Fatalf("post-write cachedNetworkPrefixes() error = %v", err)
+	}
+	if len(postWriteEntries) != 1 || postWriteEntries[0].networkID != cacheTestNetwork {
+		t.Fatalf("post-write entries = %+v, want 1 entry for %s", postWriteEntries, cacheTestNetwork)
+	}
+
+	// Release the pre-write lookup and verify it neither errors nor overwrites the cache.
+	release()
+	firstRes := <-firstDone
+	if firstRes.err != nil {
+		t.Fatalf("pre-write cachedNetworkPrefixes() error = %v", firstRes.err)
+	}
+	if len(firstRes.entries) != 0 {
+		t.Fatalf("pre-write entries = %+v, want 0", firstRes.entries)
+	}
+
+	// Subsequent read must hit the post-write cache with no additional ListNetworks call.
+	cachedEntries, err := c.cachedNetworkPrefixes(context.Background(), ipsSuppressionTestSite)
+	if err != nil {
+		t.Fatalf("cached cachedNetworkPrefixes() error = %v", err)
+	}
+	if len(cachedEntries) != 1 || cachedEntries[0].networkID != cacheTestNetwork {
+		t.Fatalf("cached entries = %+v, want 1 entry for %s", cachedEntries, cacheTestNetwork)
+	}
+
+	mu.Lock()
+	gotCalls := listNetworksCalls
+	mu.Unlock()
+	if gotCalls != 2 {
+		t.Fatalf("ListNetworks called %d times, want 2", gotCalls)
+	}
+}
+
+func TestLegacySiteReferenceFollowerRetriesOnLeaderDeadlineExceeded(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var listSitesCalls int
+	firstStarted := make(chan struct{}, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/integration/v1/sites" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		mu.Lock()
+		listSitesCalls++
+		callNum := listSitesCalls
+		mu.Unlock()
+		if callNum == 1 {
+			firstStarted <- struct{}{}
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"`+ipsSuppressionTestSite+`","internalReference":"default","name":"Default"}],"totalCount":1}`)
+	}))
+	t.Cleanup(server.Close)
+
+	zeroRetries := 0
+	c, err := New(Config{BaseURL: server.URL, APIKey: "fake-api-key", MaxRetries: &zeroRetries})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	leaderCtx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+
+	leaderErrCh := make(chan error, 1)
+	go func() {
+		_, err := c.resolveLegacySiteReference(leaderCtx, ipsSuppressionTestSite)
+		leaderErrCh <- err
+	}()
+
+	<-firstStarted
+
+	followerRef, followerErr := c.resolveLegacySiteReference(context.Background(), ipsSuppressionTestSite)
+	leaderErr := <-leaderErrCh
+
+	if !errors.Is(leaderErr, context.DeadlineExceeded) {
+		t.Fatalf("leader error = %v, want context.DeadlineExceeded", leaderErr)
+	}
+	if followerErr != nil {
+		t.Fatalf("follower error = %v, want nil", followerErr)
+	}
+	if followerRef != "default" {
+		t.Fatalf("follower ref = %q, want default", followerRef)
+	}
+
+	mu.Lock()
+	gotCalls := listSitesCalls
+	mu.Unlock()
+	if gotCalls != 2 {
+		t.Fatalf("ListSites called %d times, want 2", gotCalls)
+	}
+}
+
+func TestCachedNetworkPrefixesFollowerRetriesOnLeaderDeadlineExceeded(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var listNetworksCalls int
+	firstStarted := make(chan struct{}, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+ipsSuppressionTestSite+"/networks":
+			mu.Lock()
+			listNetworksCalls++
+			callNum := listNetworksCalls
+			mu.Unlock()
+			if callNum == 1 {
+				firstStarted <- struct{}{}
+				<-r.Context().Done()
+				return
+			}
+			_, _ = fmt.Fprint(w, `{"data":[{"id":"`+cacheTestNetwork+`","name":"Main"}],"totalCount":1}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites/"+ipsSuppressionTestSite+"/networks/"+cacheTestNetwork:
+			_, _ = fmt.Fprint(w, `{"id":"`+cacheTestNetwork+`","name":"Main","ipv4Configuration":{"hostIpAddress":"192.168.10.1","prefixLength":24}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	zeroRetries := 0
+	c, err := New(Config{BaseURL: server.URL, APIKey: "fake-api-key", MaxRetries: &zeroRetries})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	leaderCtx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+
+	leaderErrCh := make(chan error, 1)
+	go func() {
+		_, err := c.cachedNetworkPrefixes(leaderCtx, ipsSuppressionTestSite)
+		leaderErrCh <- err
+	}()
+
+	<-firstStarted
+
+	followerEntries, followerErr := c.cachedNetworkPrefixes(context.Background(), ipsSuppressionTestSite)
+	leaderErr := <-leaderErrCh
+
+	if !errors.Is(leaderErr, context.DeadlineExceeded) {
+		t.Fatalf("leader error = %v, want context.DeadlineExceeded", leaderErr)
+	}
+	if followerErr != nil {
+		t.Fatalf("follower error = %v, want nil", followerErr)
+	}
+	if len(followerEntries) != 1 || followerEntries[0].networkID != cacheTestNetwork {
+		t.Fatalf("follower entries = %+v, want 1 entry for %s", followerEntries, cacheTestNetwork)
+	}
+
+	mu.Lock()
+	gotCalls := listNetworksCalls
+	mu.Unlock()
+	if gotCalls != 2 {
+		t.Fatalf("ListNetworks called %d times, want 2", gotCalls)
+	}
 }

@@ -65,11 +65,11 @@ func (p *unifiProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp
 			},
 			"request_timeout_seconds": schema.Int64Attribute{
 				Optional:            true,
-				MarkdownDescription: "Timeout applied to each HTTP request attempt to the controller, in seconds. Defaults to `30`. Raise it when the controller reprovisions devices mid-apply: a UniFi Network application can stop answering its API for minutes after a WiFi change, and the default leaves a plan or apply failing with `context deadline exceeded` partway through.",
+				MarkdownDescription: "Timeout applied to each HTTP request attempt to the controller, in seconds. Defaults to `30`. Because retries apply this timeout per attempt, one logical request can take up to `(max_retries + 1) * request_timeout_seconds` plus retry backoff (with defaults: up to 5 attempts × 30s plus backoff). Raise it when the controller reprovisions devices mid-apply: a UniFi Network application can stop answering its API for minutes after a WiFi change, and the default leaves a plan or apply failing with `context deadline exceeded` partway through.",
 			},
 			"max_retries": schema.Int64Attribute{
 				Optional:            true,
-				MarkdownDescription: "Maximum number of retry attempts for transient HTTP errors (`429`, `502`, `503`, `504`) and transport failures (connection resets, unexpected EOF, per-attempt timeouts). Defaults to `4`. Set to `0` to disable retries.",
+				MarkdownDescription: "Maximum number of retry attempts for transient HTTP errors (`429`, `502`, `503`, `504`) and transport failures (connection resets, unexpected EOF, per-attempt timeouts). Defaults to `4` (up to 5 total attempts, so worst-case wall time per logical request is `(max_retries + 1) * request_timeout_seconds` plus backoff). Set to `0` to disable retries.",
 			},
 			"retry_min_wait_seconds": schema.Int64Attribute{
 				Optional:            true,
