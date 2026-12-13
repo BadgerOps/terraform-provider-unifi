@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*portForwardDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*portForwardDataSource)(nil)
+	_ datasource.DataSource                     = (*portForwardDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*portForwardDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*portForwardDataSource)(nil)
 )
 
 type portForwardDataSource struct{ providerData *providerData }
@@ -39,6 +40,12 @@ func (d *portForwardDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			"forward_port":     schema.StringAttribute{Computed: true},
 			"logging_enabled":  schema.BoolAttribute{Computed: true},
 		},
+	}
+}
+
+func (d *portForwardDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

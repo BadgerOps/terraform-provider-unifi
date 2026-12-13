@@ -11,7 +11,7 @@ This release hardens the API client and checks configuration at plan time. It is
 ### Upgrade notes
 
 - **Redirects:** the provider now refuses to follow a redirect to a different host or port, or from `https` to `http`, so the API key can't leak to another origin. A same-host `http` → `https` upgrade is still followed. If your `api_url` relies on a cross-host redirect, point it at the final URL.
-- **Plan-time validation:** `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy` and `unifi_traffic_matching_list` now validate at plan time. A config with an empty or whitespace-only `name`, `site_id`, zone ID, `domain` or RADIUS `profile_id` now fails at plan instead of being sent to the controller.
+- **Plan-time validation:** `unifi_network`, `unifi_firewall_policy`, `unifi_acl_rule`, `unifi_dns_policy`, `unifi_traffic_matching_list`, `unifi_dhcp_reservation`, and all 20 selector-based data sources now validate at plan time. A config with an empty or whitespace-only `name`, `site_id`, zone ID, `domain` or RADIUS `profile_id`, malformed IP/MAC/VLAN values, or missing/conflicting data source selectors now fails at plan instead of being sent to the controller.
 - **`unifi_firewall_policy_ordering`:** changing `source_zone_id` or `destination_zone_id` now plans a replacement.
 
 ### Security

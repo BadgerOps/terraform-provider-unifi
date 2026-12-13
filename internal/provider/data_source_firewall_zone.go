@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*firewallZoneDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*firewallZoneDataSource)(nil)
+	_ datasource.DataSource                     = (*firewallZoneDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*firewallZoneDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*firewallZoneDataSource)(nil)
 )
 
 type firewallZoneDataSource struct {
@@ -56,6 +57,12 @@ func (d *firewallZoneDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				ElementType: types.StringType,
 			},
 		},
+	}
+}
+
+func (d *firewallZoneDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

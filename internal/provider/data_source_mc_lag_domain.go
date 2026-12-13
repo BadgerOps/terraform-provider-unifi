@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*mcLagDomainDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*mcLagDomainDataSource)(nil)
+	_ datasource.DataSource                     = (*mcLagDomainDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*mcLagDomainDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*mcLagDomainDataSource)(nil)
 )
 
 type mcLagDomainDataSource struct {
@@ -61,6 +62,12 @@ func (d *mcLagDomainDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				ElementType: types.StringType,
 			},
 		},
+	}
+}
+
+func (d *mcLagDomainDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

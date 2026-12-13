@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*firewallPolicyDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*firewallPolicyDataSource)(nil)
+	_ datasource.DataSource                     = (*firewallPolicyDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*firewallPolicyDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*firewallPolicyDataSource)(nil)
 )
 
 type firewallPolicyDataSource struct {
@@ -55,6 +56,12 @@ func (d *firewallPolicyDataSource) Schema(_ context.Context, _ datasource.Schema
 			"schedule":                resourceSchema.schedule(),
 			"index":                   resourceSchema.index(),
 		},
+	}
+}
+
+func (d *firewallPolicyDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

@@ -2,13 +2,17 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	dsschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	rschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -659,4 +663,518 @@ func TestWANSLAResourceValidateConfigDecomposed(t *testing.T) {
 		path.Root("monitors").AtListIndex(0).AtName("jitter_threshold"),
 		path.Root("monitors").AtListIndex(0).AtName("domain"),
 	)
+}
+
+func TestSharedFormatValidators(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ipv4AddressValidator strict", func(t *testing.T) {
+		t.Parallel()
+		runStringValidator(t, ipv4AddressValidator{},
+			[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue("192.0.2.10"), types.StringValue("10.0.0.1")},
+			[]types.String{types.StringValue(""), types.StringValue("2001:db8::1"), types.StringValue("192.0.2.0/24"), types.StringValue("not-an-ip")},
+		)
+	})
+
+	t.Run("ipv4AddressValidator allowEmpty", func(t *testing.T) {
+		t.Parallel()
+		runStringValidator(t, ipv4AddressValidator{allowEmpty: true},
+			[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue(""), types.StringValue("192.0.2.10")},
+			[]types.String{types.StringValue("2001:db8::1"), types.StringValue("192.0.2.0/24"), types.StringValue("not-an-ip")},
+		)
+	})
+
+	t.Run("ipv6AddressValidator", func(t *testing.T) {
+		t.Parallel()
+		runStringValidator(t, ipv6AddressValidator{},
+			[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue("2001:db8::1"), types.StringValue("::1")},
+			[]types.String{types.StringValue(""), types.StringValue("192.0.2.1"), types.StringValue("::ffff:192.0.2.1"), types.StringValue("2001:db8::/64"), types.StringValue("not-an-ip")},
+		)
+		runStringValidator(t, ipv6AddressValidator{allowEmpty: true},
+			[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue(""), types.StringValue("2001:db8::1")},
+			[]types.String{types.StringValue("192.0.2.1"), types.StringValue("::ffff:192.0.2.1"), types.StringValue("not-an-ip")},
+		)
+	})
+
+	t.Run("ipAddressValidator", func(t *testing.T) {
+		t.Parallel()
+		runStringValidator(t, ipAddressValidator{},
+			[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue("192.0.2.1"), types.StringValue("2001:db8::1")},
+			[]types.String{types.StringValue(""), types.StringValue("::ffff:192.0.2.1"), types.StringValue("192.0.2.0/24"), types.StringValue("example.internal")},
+		)
+		runStringValidator(t, ipAddressValidator{allowEmpty: true},
+			[]types.String{types.StringNull(), types.StringUnknown(), types.StringValue(""), types.StringValue("192.0.2.1"), types.StringValue("2001:db8::1")},
+			[]types.String{types.StringValue("::ffff:192.0.2.1"), types.StringValue("example.internal")},
+		)
+	})
+
+	t.Run("caseInsensitiveMACValidator", func(t *testing.T) {
+		t.Parallel()
+		runStringValidator(t, caseInsensitiveMACValidator{},
+			[]types.String{
+				types.StringNull(),
+				types.StringUnknown(),
+				types.StringValue("0c:ea:14:00:00:01"),
+				types.StringValue("0C:EA:14:00:00:01"),
+				types.StringValue("0c:EA:14:aB:00:01"),
+			},
+			[]types.String{
+				types.StringValue(""),
+				types.StringValue("0c-ea-14-00-00-01"),
+				types.StringValue("0cea14000001"),
+				types.StringValue("0c:ea:14:00:00:zz"),
+				types.StringValue("not-a-mac"),
+			},
+		)
+	})
+}
+
+func runDataSourceConfigValidators(t *testing.T, ds datasource.DataSourceWithConfigValidators, values map[string]tftypes.Value) diag.Diagnostics {
+	t.Helper()
+	ctx := context.Background()
+
+	var schemaResp datasource.SchemaResponse
+	ds.Schema(ctx, datasource.SchemaRequest{}, &schemaResp)
+	if schemaResp.Diagnostics.HasError() {
+		t.Fatalf("Schema() diagnostics = %v", schemaResp.Diagnostics)
+	}
+
+	objType, ok := schemaResp.Schema.Type().TerraformType(ctx).(tftypes.Object)
+	if !ok {
+		t.Fatalf("expected tftypes.Object schema type")
+	}
+	attrs := make(map[string]tftypes.Value, len(objType.AttributeTypes))
+	for name, attrType := range objType.AttributeTypes {
+		if val, exists := values[name]; exists {
+			attrs[name] = val
+		} else {
+			attrs[name] = tftypes.NewValue(attrType, nil)
+		}
+	}
+
+	cfg := tfsdk.Config{
+		Schema: schemaResp.Schema,
+		Raw:    tftypes.NewValue(objType, attrs),
+	}
+
+	var allDiags diag.Diagnostics
+	for _, v := range ds.ConfigValidators(ctx) {
+		var resp datasource.ValidateConfigResponse
+		v.ValidateDataSource(ctx, datasource.ValidateConfigRequest{Config: cfg}, &resp)
+		allDiags.Append(resp.Diagnostics...)
+	}
+	return allDiags
+}
+
+func sampleSelectorValue(attrType tftypes.Type) tftypes.Value {
+	if attrType.Is(tftypes.Number) {
+		return tftypes.NewValue(tftypes.Number, 42)
+	}
+	return tftypes.NewValue(tftypes.String, "sample-selector")
+}
+
+// dataSourceSelectorAttributes classifies every data source registered in
+// unifiProvider.DataSources by its mutually exclusive lookup selector attributes.
+// A nil slice marks data sources that use a single Required lookup key (such as
+// unifi_lag). Every data source must be listed here so future additions cannot
+// silently omit plan-time selector validation.
+var dataSourceSelectorAttributes = map[string][]string{
+	"unifi_site":                     {"id", "name", "internal_reference"},
+	"unifi_port_forward":             {"id", "name"},
+	"unifi_device":                   {"id", "name", "mac_address"},
+	"unifi_network":                  {"id", "name"},
+	"unifi_wifi_broadcast":           {"id", "name"},
+	"unifi_firewall_zone":            {"id", "name"},
+	"unifi_firewall_policy":          {"id", "name"},
+	"unifi_traffic_matching_list":    {"id", "name"},
+	"unifi_dns_policy":               {"id", "domain"},
+	"unifi_acl_rule":                 {"id", "name"},
+	"unifi_vpn_server":               {"id", "name"},
+	"unifi_site_to_site_vpn_tunnel":  {"id", "name"},
+	"unifi_dpi_application":          {"id", "name"},
+	"unifi_dpi_application_category": {"id", "name"},
+	"unifi_country":                  {"code", "name"},
+	"unifi_radius_profile":           {"id", "name"},
+	"unifi_device_tag":               {"id", "name"},
+	"unifi_wan":                      {"id", "name"},
+	"unifi_switch_stack":             {"id", "name"},
+	"unifi_mc_lag_domain":            {"id", "name"},
+	"unifi_lag":                      nil,
+}
+
+type coreResourceValidationExpectation struct {
+	requiresValidateConfig bool
+	validatedAttrPaths     [][]string
+}
+
+var coreResourceValidationExpectations = map[string]coreResourceValidationExpectation{
+	"unifi_dhcp_reservation": {
+		requiresValidateConfig: false,
+		validatedAttrPaths:     [][]string{{"site_id"}, {"mac_address"}, {"fixed_ip"}},
+	},
+	"unifi_network": {
+		requiresValidateConfig: true,
+		validatedAttrPaths: [][]string{
+			{"site_id"},
+			{"management"},
+			{"name"},
+			{"vlan_id"},
+			{"ipv4_configuration", "host_ip_address"},
+			{"ipv4_configuration", "prefix_length"},
+			{"ipv4_configuration", "dhcp_configuration", "mode"},
+			{"ipv4_configuration", "dhcp_configuration", "start_ip_address"},
+			{"ipv4_configuration", "dhcp_configuration", "end_ip_address"},
+			{"ipv4_configuration", "dhcp_configuration", "gateway_ip_address_override"},
+		},
+	},
+	"unifi_dns_policy": {
+		requiresValidateConfig: true,
+		validatedAttrPaths: [][]string{
+			{"site_id"},
+			{"type"},
+			{"domain"},
+			{"ipv4_address"},
+			{"ipv6_address"},
+			{"ip_address"},
+		},
+	},
+	"unifi_traffic_matching_list": {
+		requiresValidateConfig: true,
+		validatedAttrPaths:     [][]string{{"site_id"}, {"type"}, {"name"}},
+	},
+	"unifi_acl_rule": {
+		requiresValidateConfig: true,
+		validatedAttrPaths: [][]string{
+			{"site_id"},
+			{"type"},
+			{"name"},
+			{"action"},
+			{"protocol_filter"},
+			{"source_ip_filter", "type"},
+			{"destination_ip_filter", "type"},
+			{"source_mac_filter", "type"},
+			{"destination_mac_filter", "type"},
+		},
+	},
+	"unifi_firewall_policy": {
+		requiresValidateConfig: true,
+		validatedAttrPaths: [][]string{
+			{"site_id"},
+			{"name"},
+			{"action"},
+			{"ip_version"},
+			{"ipsec_filter"},
+			{"connection_state_filter"},
+			{"protocol_filter", "type"},
+			{"protocol_filter", "protocol_number"},
+			{"schedule", "mode"},
+			{"source_filter", "type"},
+			{"destination_filter", "type"},
+			{"source_filter", "port_filter", "type"},
+			{"destination_filter", "port_filter", "type"},
+		},
+	},
+}
+
+func checkDataSourceValidationContract(ctx context.Context, typeName string, ds datasource.DataSource, selectorMap map[string][]string) error {
+	selectors, ok := selectorMap[typeName]
+	if !ok {
+		return fmt.Errorf("%s is registered in unifiProvider.DataSources but is not classified in dataSourceSelectorAttributes", typeName)
+	}
+	if len(selectors) == 0 {
+		return nil
+	}
+
+	withValidators, ok := ds.(datasource.DataSourceWithConfigValidators)
+	if !ok {
+		return fmt.Errorf("%s does not implement datasource.DataSourceWithConfigValidators", typeName)
+	}
+	validators := withValidators.ConfigValidators(ctx)
+	if len(validators) == 0 {
+		return fmt.Errorf("%s ConfigValidators() returned no validators", typeName)
+	}
+
+	var schemaResp datasource.SchemaResponse
+	ds.Schema(ctx, datasource.SchemaRequest{}, &schemaResp)
+	if schemaResp.Diagnostics.HasError() {
+		return fmt.Errorf("%s Schema() returned errors: %v", typeName, schemaResp.Diagnostics)
+	}
+	objType, ok := schemaResp.Schema.Type().TerraformType(ctx).(tftypes.Object)
+	if !ok {
+		return fmt.Errorf("%s schema terraform type is not tftypes.Object", typeName)
+	}
+
+	eval := func(overrides map[string]tftypes.Value) diag.Diagnostics {
+		attrs := make(map[string]tftypes.Value, len(objType.AttributeTypes))
+		for name, attrType := range objType.AttributeTypes {
+			if val, exists := overrides[name]; exists {
+				attrs[name] = val
+			} else {
+				attrs[name] = tftypes.NewValue(attrType, nil)
+			}
+		}
+		cfg := tfsdk.Config{Schema: schemaResp.Schema, Raw: tftypes.NewValue(objType, attrs)}
+		var diags diag.Diagnostics
+		for _, v := range validators {
+			var resp datasource.ValidateConfigResponse
+			v.ValidateDataSource(ctx, datasource.ValidateConfigRequest{Config: cfg}, &resp)
+			diags.Append(resp.Diagnostics...)
+		}
+		return diags
+	}
+
+	// 1. Missing all selectors must fail.
+	if diags := eval(nil); !diags.HasError() {
+		return fmt.Errorf("%s accepted configuration with no selectors set", typeName)
+	}
+
+	// 2. Setting each selector individually must pass.
+	for _, sel := range selectors {
+		attrType, exists := objType.AttributeTypes[sel]
+		if !exists {
+			return fmt.Errorf("%s declared selector %q does not exist in schema", typeName, sel)
+		}
+		if diags := eval(map[string]tftypes.Value{sel: sampleSelectorValue(attrType)}); diags.HasError() {
+			return fmt.Errorf("%s rejected valid single selector %q: %v", typeName, sel, diags)
+		}
+	}
+
+	// 3. Setting two selectors simultaneously must fail.
+	if len(selectors) >= 2 {
+		s0, s1 := selectors[0], selectors[1]
+		if diags := eval(map[string]tftypes.Value{
+			s0: sampleSelectorValue(objType.AttributeTypes[s0]),
+			s1: sampleSelectorValue(objType.AttributeTypes[s1]),
+		}); !diags.HasError() {
+			return fmt.Errorf("%s accepted conflicting selectors %q and %q", typeName, s0, s1)
+		}
+	}
+
+	// 4. Unknown selector values (e.g. dynamic references or conditional expressions) must pass.
+	unknownOverrides := make(map[string]tftypes.Value, len(selectors))
+	for _, sel := range selectors {
+		unknownOverrides[sel] = tftypes.NewValue(objType.AttributeTypes[sel], tftypes.UnknownValue)
+	}
+	if diags := eval(unknownOverrides); diags.HasError() {
+		return fmt.Errorf("%s rejected unknown selector values: %v", typeName, diags)
+	}
+
+	return nil
+}
+
+func resourceSchemaAttributeHasValidators(attrs map[string]rschema.Attribute, attrPath []string) (bool, error) {
+	current := attrs
+	for i, segment := range attrPath {
+		attr, exists := current[segment]
+		if !exists {
+			return false, fmt.Errorf("attribute %q not found", strings.Join(attrPath[:i+1], "."))
+		}
+		if i < len(attrPath)-1 {
+			nested, ok := attr.(rschema.SingleNestedAttribute)
+			if !ok {
+				return false, fmt.Errorf("attribute %q is not a SingleNestedAttribute", strings.Join(attrPath[:i+1], "."))
+			}
+			current = nested.Attributes
+			continue
+		}
+		switch typed := attr.(type) {
+		case rschema.StringAttribute:
+			return len(typed.Validators) > 0, nil
+		case rschema.Int64Attribute:
+			return len(typed.Validators) > 0, nil
+		case rschema.SetAttribute:
+			return len(typed.Validators) > 0, nil
+		default:
+			return false, fmt.Errorf("unsupported attribute type %T at %q", attr, strings.Join(attrPath, "."))
+		}
+	}
+	return false, fmt.Errorf("empty attribute path")
+}
+
+func checkCoreResourceValidationContract(ctx context.Context, typeName string, r resource.Resource, expectations map[string]coreResourceValidationExpectation) error {
+	expected, ok := expectations[typeName]
+	if !ok {
+		return nil
+	}
+	if expected.requiresValidateConfig {
+		if _, ok := r.(resource.ResourceWithValidateConfig); !ok {
+			return fmt.Errorf("%s does not implement resource.ResourceWithValidateConfig", typeName)
+		}
+	}
+
+	var schemaResp resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
+	if schemaResp.Diagnostics.HasError() {
+		return fmt.Errorf("%s Schema() returned errors: %v", typeName, schemaResp.Diagnostics)
+	}
+
+	for _, attrPath := range expected.validatedAttrPaths {
+		hasValidators, err := resourceSchemaAttributeHasValidators(schemaResp.Schema.Attributes, attrPath)
+		if err != nil {
+			return fmt.Errorf("%s: %w", typeName, err)
+		}
+		if !hasValidators {
+			return fmt.Errorf("%s: attribute %q has no schema validators", typeName, strings.Join(attrPath, "."))
+		}
+	}
+	return nil
+}
+
+func TestDataSourceConfigValidators(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := &unifiProvider{}
+	seen := make(map[string]bool, len(dataSourceSelectorAttributes))
+
+	for _, newDS := range p.DataSources(ctx) {
+		ds := newDS()
+		var metadata datasource.MetadataResponse
+		ds.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "unifi"}, &metadata)
+		seen[metadata.TypeName] = true
+
+		t.Run(metadata.TypeName, func(t *testing.T) {
+			t.Parallel()
+			if err := checkDataSourceValidationContract(ctx, metadata.TypeName, ds, dataSourceSelectorAttributes); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	for typeName := range dataSourceSelectorAttributes {
+		if !seen[typeName] {
+			t.Errorf("%s is listed in dataSourceSelectorAttributes but is not registered in unifiProvider.DataSources", typeName)
+		}
+	}
+
+	t.Run("empty string selector treated as unset", func(t *testing.T) {
+		t.Parallel()
+		diags := runDataSourceConfigValidators(t, &siteDataSource{}, map[string]tftypes.Value{
+			"id":   tftypes.NewValue(tftypes.String, ""),
+			"name": tftypes.NewValue(tftypes.String, ""),
+		})
+		if !diags.HasError() {
+			t.Fatal("expected error when all string selectors are empty strings")
+		}
+	})
+
+	t.Run("conflicting known selectors still fail when third selector is unknown", func(t *testing.T) {
+		t.Parallel()
+		diags := runDataSourceConfigValidators(t, &deviceDataSource{}, map[string]tftypes.Value{
+			"site_id":     tftypes.NewValue(tftypes.String, "site-1"),
+			"id":          tftypes.NewValue(tftypes.String, "dev-1"),
+			"name":        tftypes.NewValue(tftypes.String, "core-sw"),
+			"mac_address": tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
+		})
+		if !diags.HasError() {
+			t.Fatal("expected error when two selectors are known even if third is unknown")
+		}
+	})
+}
+
+func TestCoreResourceValidationContracts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	p := &unifiProvider{}
+	seen := make(map[string]bool, len(coreResourceValidationExpectations))
+
+	for _, newRes := range p.Resources(ctx) {
+		r := newRes()
+		var metadata resource.MetadataResponse
+		r.Metadata(ctx, resource.MetadataRequest{ProviderTypeName: "unifi"}, &metadata)
+		if _, tracked := coreResourceValidationExpectations[metadata.TypeName]; !tracked {
+			continue
+		}
+		seen[metadata.TypeName] = true
+
+		t.Run(metadata.TypeName, func(t *testing.T) {
+			t.Parallel()
+			if err := checkCoreResourceValidationContract(ctx, metadata.TypeName, r, coreResourceValidationExpectations); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	for typeName := range coreResourceValidationExpectations {
+		if !seen[typeName] {
+			t.Errorf("%s is listed in coreResourceValidationExpectations but is not registered in unifiProvider.Resources", typeName)
+		}
+	}
+}
+
+type stubUnvalidatedDataSource struct{}
+
+func (stubUnvalidatedDataSource) Metadata(_ context.Context, _ datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = "unifi_stub"
+}
+func (stubUnvalidatedDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = dsschema.Schema{
+		Attributes: map[string]dsschema.Attribute{
+			"id":   dsschema.StringAttribute{Optional: true, Computed: true},
+			"name": dsschema.StringAttribute{Optional: true, Computed: true},
+		},
+	}
+}
+func (stubUnvalidatedDataSource) Read(context.Context, datasource.ReadRequest, *datasource.ReadResponse) {
+}
+
+type stubUnvalidatedResource struct{}
+
+func (stubUnvalidatedResource) Metadata(_ context.Context, _ resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = "unifi_stub_resource"
+}
+func (stubUnvalidatedResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	resp.Schema = rschema.Schema{
+		Attributes: map[string]rschema.Attribute{
+			"id":      rschema.StringAttribute{Computed: true},
+			"site_id": rschema.StringAttribute{Required: true},
+		},
+	}
+}
+func (stubUnvalidatedResource) Create(context.Context, resource.CreateRequest, *resource.CreateResponse) {
+}
+func (stubUnvalidatedResource) Read(context.Context, resource.ReadRequest, *resource.ReadResponse) {}
+func (stubUnvalidatedResource) Update(context.Context, resource.UpdateRequest, *resource.UpdateResponse) {
+}
+func (stubUnvalidatedResource) Delete(context.Context, resource.DeleteRequest, *resource.DeleteResponse) {
+}
+
+func TestProviderValidationContractChecksRejectViolations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("unclassified data source fails", func(t *testing.T) {
+		t.Parallel()
+		err := checkDataSourceValidationContract(ctx, "unifi_unclassified", stubUnvalidatedDataSource{}, map[string][]string{})
+		if err == nil {
+			t.Fatal("expected error for unclassified data source, got nil")
+		}
+	})
+
+	t.Run("selector data source omitting ConfigValidators fails", func(t *testing.T) {
+		t.Parallel()
+		err := checkDataSourceValidationContract(ctx, "unifi_stub", stubUnvalidatedDataSource{}, map[string][]string{"unifi_stub": {"id", "name"}})
+		if err == nil {
+			t.Fatal("expected error when selector data source omits ConfigValidators, got nil")
+		}
+	})
+
+	t.Run("core resource omitting ValidateConfig fails", func(t *testing.T) {
+		t.Parallel()
+		err := checkCoreResourceValidationContract(ctx, "unifi_stub_resource", stubUnvalidatedResource{}, map[string]coreResourceValidationExpectation{
+			"unifi_stub_resource": {requiresValidateConfig: true},
+		})
+		if err == nil {
+			t.Fatal("expected error when core resource omits ValidateConfig, got nil")
+		}
+	})
+
+	t.Run("core resource omitting schema validator fails", func(t *testing.T) {
+		t.Parallel()
+		err := checkCoreResourceValidationContract(ctx, "unifi_stub_resource", stubUnvalidatedResource{}, map[string]coreResourceValidationExpectation{
+			"unifi_stub_resource": {requiresValidateConfig: false, validatedAttrPaths: [][]string{{"site_id"}}},
+		})
+		if err == nil {
+			t.Fatal("expected error when core resource omits schema validator, got nil")
+		}
+	})
 }

@@ -133,24 +133,6 @@ func parsePort(value string) (int, bool) {
 	return port, true
 }
 
-// ipv4AddressValidator accepts a single IPv4 address with no prefix or zone.
-type ipv4AddressValidator struct{}
-
-func (ipv4AddressValidator) Description(context.Context) string {
-	return "Must be an IPv4 address."
-}
-func (v ipv4AddressValidator) MarkdownDescription(ctx context.Context) string {
-	return v.Description(ctx)
-}
-func (v ipv4AddressValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
-	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
-		return
-	}
-	if !isIPv4Address(req.ConfigValue.ValueString()) {
-		resp.Diagnostics.AddAttributeError(req.Path, "Invalid "+req.Path.String(), fmt.Sprintf("%s; got %q.", v.Description(ctx), req.ConfigValue.ValueString()))
-	}
-}
-
 func (r *portForwardResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	r.providerData = configureResource(req, resp)
 }

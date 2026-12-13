@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*trafficMatchingListDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*trafficMatchingListDataSource)(nil)
+	_ datasource.DataSource                     = (*trafficMatchingListDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*trafficMatchingListDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*trafficMatchingListDataSource)(nil)
 )
 
 type trafficMatchingListDataSource struct {
@@ -70,6 +71,12 @@ func (d *trafficMatchingListDataSource) Schema(_ context.Context, _ datasource.S
 				ElementType: types.StringType,
 			},
 		},
+	}
+}
+
+func (d *trafficMatchingListDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 

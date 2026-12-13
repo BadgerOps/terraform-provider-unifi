@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	_ datasource.DataSource              = (*deviceTagDataSource)(nil)
-	_ datasource.DataSourceWithConfigure = (*deviceTagDataSource)(nil)
+	_ datasource.DataSource                     = (*deviceTagDataSource)(nil)
+	_ datasource.DataSourceWithConfigure        = (*deviceTagDataSource)(nil)
+	_ datasource.DataSourceWithConfigValidators = (*deviceTagDataSource)(nil)
 )
 
 type deviceTagDataSource struct {
@@ -56,6 +57,12 @@ func (d *deviceTagDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 				ElementType: types.StringType,
 			},
 		},
+	}
+}
+
+func (d *deviceTagDataSource) ConfigValidators(context.Context) []datasource.ConfigValidator {
+	return []datasource.ConfigValidator{
+		exactlyOneOfDataSourceConfig("id", "name"),
 	}
 }
 
