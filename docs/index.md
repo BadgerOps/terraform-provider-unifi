@@ -47,7 +47,10 @@ Optional provider settings:
 | `api_key` (required, sensitive) | Integration API key from the UniFi Network UI |
 | `api_url` (required) | Base controller URL (see table above) |
 | `allow_insecure` | Skip TLS verify — lab / self-signed only |
-| `request_timeout_seconds` | Per-request HTTP timeout (default `30`). Raise it when UniFi stops answering during device reprovision after WiFi or similar changes; otherwise applies can fail mid-run with `context deadline exceeded` |
+| `request_timeout_seconds` | Per-attempt HTTP timeout (default `30`). Raise it when UniFi stops answering during device reprovision after WiFi or similar changes; otherwise applies can fail mid-run with `context deadline exceeded` |
+| `max_retries` | Maximum retry attempts for transient HTTP errors (`429`, `502`, `503`, `504`) and transport failures (default `4`, set `0` to disable) |
+| `retry_min_wait_seconds` | Minimum wait ceiling in seconds for exponential backoff with full jitter between retries (default `1`) |
+| `retry_max_wait_seconds` | Maximum wait in seconds for exponential backoff and `Retry-After` delays between retries (default `30`) |
 
 ~> There are **no** provider-level environment variable defaults for `api_url` / `api_key` today. Pass them in the `provider` block (or via Terraform variable interpolation from your secret store).
 
@@ -229,8 +232,13 @@ provider "unifi" {
   allow_insecure = false
 
   # Raise this when the controller reprovisions devices mid-apply and requests
-  # time out. Defaults to 30 seconds.
+  # time out. Defaults to 30 seconds per HTTP attempt.
   # request_timeout_seconds = 300
+
+  # Optional retry settings for transient controller errors and rate limits.
+  # max_retries            = 4
+  # retry_min_wait_seconds = 1
+  # retry_max_wait_seconds = 30
 }
 ```
 
@@ -245,6 +253,9 @@ provider "unifi" {
 ### Optional
 
 - `allow_insecure` (Boolean) Disable TLS certificate verification. Only use this against trusted development systems.
-- `request_timeout_seconds` (Number) Timeout applied to each HTTP request to the controller, in seconds. Defaults to `30`. Raise it when the controller reprovisions devices mid-apply: a UniFi Network application can stop answering its API for minutes after a WiFi change, and the default leaves a plan or apply failing with `context deadline exceeded` partway through.
+- `max_retries` (Number) Maximum number of retry attempts for transient HTTP errors (`429`, `502`, `503`, `504`) and transport failures (connection resets, unexpected EOF, per-attempt timeouts). Defaults to `4`. Set to `0` to disable retries.
+- `request_timeout_seconds` (Number) Timeout applied to each HTTP request attempt to the controller, in seconds. Defaults to `30`. Raise it when the controller reprovisions devices mid-apply: a UniFi Network application can stop answering its API for minutes after a WiFi change, and the default leaves a plan or apply failing with `context deadline exceeded` partway through.
+- `retry_max_wait_seconds` (Number) Maximum wait in seconds for exponential backoff and `Retry-After` delays between retries. Defaults to `30`.
+- `retry_min_wait_seconds` (Number) Minimum wait ceiling in seconds for exponential backoff with full jitter between retries. Defaults to `1`.
 - `tls_certificate_sha256` (String) Pin the console's TLS certificate: the SHA-256 fingerprint of its DER encoding, 64 hex digits, colons optional (`openssl x509 -noout -fingerprint -sha256`). Only that exact certificate is accepted; CA and host name verification are not used. Meant for a console's self-signed certificate (issued for `unifi.local`) reached by its LAN address. Requires an HTTPS API URL and rejects redirects to HTTP. Can't be combined with `allow_insecure`; renewing the certificate means updating the pin.
 

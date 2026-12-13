@@ -40,6 +40,10 @@ func (c *Client) ListDHCPReservations(ctx context.Context, siteID string) ([]DHC
 		return nil, fmt.Errorf("list dhcp reservations site id: %w", err)
 	}
 
+	return c.listDHCPReservationsWithSiteRef(ctx, siteReference)
+}
+
+func (c *Client) listDHCPReservationsWithSiteRef(ctx context.Context, siteReference string) ([]DHCPReservation, error) {
 	var response legacyResponse[[]DHCPReservation]
 	if err := c.doLegacyRequest(ctx, http.MethodGet, []string{"s", siteReference, "rest", "user"}, nil, &response); err != nil {
 		return nil, fmt.Errorf("list dhcp reservations: %w", err)
@@ -49,7 +53,16 @@ func (c *Client) ListDHCPReservations(ctx context.Context, siteID string) ([]DHC
 }
 
 func (c *Client) GetDHCPReservation(ctx context.Context, siteID, macAddress string) (*DHCPReservation, error) {
-	reservations, err := c.ListDHCPReservations(ctx, siteID)
+	siteReference, err := c.resolveLegacySiteReference(ctx, siteID)
+	if err != nil {
+		return nil, fmt.Errorf("list dhcp reservations site id: %w", err)
+	}
+
+	return c.getDHCPReservationWithSiteRef(ctx, siteID, siteReference, macAddress)
+}
+
+func (c *Client) getDHCPReservationWithSiteRef(ctx context.Context, siteID, siteReference, macAddress string) (*DHCPReservation, error) {
+	reservations, err := c.listDHCPReservationsWithSiteRef(ctx, siteReference)
 	if err != nil {
 		return nil, err
 	}
@@ -67,21 +80,21 @@ func (c *Client) GetDHCPReservation(ctx context.Context, siteID, macAddress stri
 }
 
 func (c *Client) UpsertDHCPReservation(ctx context.Context, siteID, macAddress, fixedIP string, enabled bool) (*DHCPReservation, error) {
-	existing, err := c.GetDHCPReservation(ctx, siteID, macAddress)
+	siteReference, err := c.resolveLegacySiteReference(ctx, siteID)
+	if err != nil {
+		return nil, fmt.Errorf("update dhcp reservation site id: %w", err)
+	}
+
+	existing, err := c.getDHCPReservationWithSiteRef(ctx, siteID, siteReference, macAddress)
 	if err != nil {
 		if !IsMissingClient(err) {
 			return nil, err
 		}
 
-		existing, err = c.ensureDHCPReservationClient(ctx, siteID, macAddress)
+		existing, err = c.ensureDHCPReservationClient(ctx, siteID, siteReference, macAddress)
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	siteReference, err := c.resolveLegacySiteReference(ctx, siteID)
-	if err != nil {
-		return nil, fmt.Errorf("update dhcp reservation site id: %w", err)
 	}
 
 	networkID, err := c.resolveDHCPReservationNetworkID(ctx, siteID, fixedIP)
@@ -113,10 +126,10 @@ func (c *Client) UpsertDHCPReservation(ctx context.Context, siteID, macAddress, 
 		return nil, fmt.Errorf("update dhcp reservation: %w", err)
 	}
 
-	return c.GetDHCPReservation(ctx, siteID, macAddress)
+	return c.getDHCPReservationWithSiteRef(ctx, siteID, siteReference, macAddress)
 }
 
-func (c *Client) ensureDHCPReservationClient(ctx context.Context, siteID, macAddress string) (*DHCPReservation, error) {
+func (c *Client) ensureDHCPReservationClient(ctx context.Context, siteID, siteReference, macAddress string) (*DHCPReservation, error) {
 	device, err := c.findAdoptedDeviceByMAC(ctx, siteID, macAddress)
 	if err != nil {
 		return nil, fmt.Errorf("prepare dhcp reservation client: %w", err)
@@ -126,11 +139,6 @@ func (c *Client) ensureDHCPReservationClient(ctx context.Context, siteID, macAdd
 			SiteID:     siteID,
 			MACAddress: macAddress,
 		}
-	}
-
-	siteReference, err := c.resolveLegacySiteReference(ctx, siteID)
-	if err != nil {
-		return nil, fmt.Errorf("create dhcp reservation client site id: %w", err)
 	}
 
 	request := dhcpReservationCreateRequest{
@@ -150,7 +158,7 @@ func (c *Client) ensureDHCPReservationClient(ctx context.Context, siteID, macAdd
 		return nil, fmt.Errorf("create dhcp reservation client: %w", err)
 	}
 
-	return c.GetDHCPReservation(ctx, siteID, macAddress)
+	return c.getDHCPReservationWithSiteRef(ctx, siteID, siteReference, macAddress)
 }
 
 func (c *Client) findAdoptedDeviceByMAC(ctx context.Context, siteID, macAddress string) (*Device, error) {
@@ -175,23 +183,14 @@ func (c *Client) resolveDHCPReservationNetworkID(ctx context.Context, siteID, fi
 		return nil, fmt.Errorf("parse dhcp reservation fixed ip %q: %w", fixedIP, err)
 	}
 
-	networks, err := c.ListNetworks(ctx, siteID)
+	entries, err := c.cachedNetworkPrefixes(ctx, siteID)
 	if err != nil {
-		return nil, fmt.Errorf("list dhcp reservation networks: %w", err)
+		return nil, err
 	}
 
-	for _, network := range networks {
-		detailedNetwork, err := c.GetNetwork(ctx, siteID, network.ID)
-		if err != nil {
-			return nil, fmt.Errorf("get dhcp reservation network %q: %w", network.ID, err)
-		}
-
-		prefix, ok := ipv4Prefix(detailedNetwork.IPv4Configuration)
-		if !ok {
-			continue
-		}
-		if prefix.Contains(address) {
-			networkID := detailedNetwork.ID
+	for _, entry := range entries {
+		if entry.prefix.Contains(address) {
+			networkID := entry.networkID
 			return &networkID, nil
 		}
 	}
@@ -222,17 +221,17 @@ func nonEmptyString(value string) *string {
 }
 
 func (c *Client) DeleteDHCPReservation(ctx context.Context, siteID, macAddress string) error {
-	existing, err := c.GetDHCPReservation(ctx, siteID, macAddress)
+	siteReference, err := c.resolveLegacySiteReference(ctx, siteID)
+	if err != nil {
+		return fmt.Errorf("delete dhcp reservation site id: %w", err)
+	}
+
+	existing, err := c.getDHCPReservationWithSiteRef(ctx, siteID, siteReference, macAddress)
 	if err != nil {
 		if IsMissingClient(err) {
 			return nil
 		}
 		return err
-	}
-
-	siteReference, err := c.resolveLegacySiteReference(ctx, siteID)
-	if err != nil {
-		return fmt.Errorf("delete dhcp reservation site id: %w", err)
 	}
 
 	request := dhcpReservationUpdateRequest{

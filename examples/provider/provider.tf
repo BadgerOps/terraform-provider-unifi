@@ -14,6 +14,11 @@ provider "unifi" {
   allow_insecure = false
 
   # Raise this when the controller reprovisions devices mid-apply and requests
-  # time out. Defaults to 30 seconds.
+  # time out. Defaults to 30 seconds per HTTP attempt.
   # request_timeout_seconds = 300
+
+  # Optional retry settings for transient controller errors and rate limits.
+  # max_retries            = 4
+  # retry_min_wait_seconds = 1
+  # retry_max_wait_seconds = 30
 }

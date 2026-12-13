@@ -1,13 +1,18 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/provider"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 )
 
@@ -138,5 +143,105 @@ func TestResolveTerraformBinaryNotFound(t *testing.T) {
 	})
 	if ok || got != "" {
 		t.Fatalf("expected not found, got (%q, %v)", got, ok)
+	}
+}
+
+func TestProviderConfigureRetryAttributes(t *testing.T) {
+	t.Parallel()
+
+	p := New("test")()
+	var schemaResp provider.SchemaResponse
+	p.Schema(context.Background(), provider.SchemaRequest{}, &schemaResp)
+	if schemaResp.Diagnostics.HasError() {
+		t.Fatalf("Schema() diagnostics: %v", schemaResp.Diagnostics)
+	}
+
+	for _, attr := range []string{"max_retries", "retry_min_wait_seconds", "retry_max_wait_seconds"} {
+		if _, ok := schemaResp.Schema.Attributes[attr]; !ok {
+			t.Fatalf("provider schema missing attribute %q", attr)
+		}
+	}
+
+	buildConfig := func(maxRetries, minWait, maxWait *int64) tfsdk.Config {
+		intVal := func(v *int64) tftypes.Value {
+			if v == nil {
+				return tftypes.NewValue(tftypes.Number, nil)
+			}
+			return tftypes.NewValue(tftypes.Number, *v)
+		}
+		raw := tftypes.NewValue(tftypes.Object{
+			AttributeTypes: map[string]tftypes.Type{
+				"api_url":                 tftypes.String,
+				"api_key":                 tftypes.String,
+				"allow_insecure":          tftypes.Bool,
+				"request_timeout_seconds": tftypes.Number,
+				"max_retries":             tftypes.Number,
+				"retry_min_wait_seconds":  tftypes.Number,
+				"retry_max_wait_seconds":  tftypes.Number,
+				"tls_certificate_sha256":  tftypes.String,
+			},
+		}, map[string]tftypes.Value{
+			"api_url":                 tftypes.NewValue(tftypes.String, "https://unifi.example.com"),
+			"api_key":                 tftypes.NewValue(tftypes.String, "test-key"),
+			"allow_insecure":          tftypes.NewValue(tftypes.Bool, nil),
+			"request_timeout_seconds": tftypes.NewValue(tftypes.Number, nil),
+			"max_retries":             intVal(maxRetries),
+			"retry_min_wait_seconds":  intVal(minWait),
+			"retry_max_wait_seconds":  intVal(maxWait),
+			"tls_certificate_sha256":  tftypes.NewValue(tftypes.String, nil),
+		})
+		return tfsdk.Config{Schema: schemaResp.Schema, Raw: raw}
+	}
+
+	i64 := func(v int64) *int64 { return &v }
+
+	testCases := []struct {
+		name       string
+		maxRetries *int64
+		minWait    *int64
+		maxWait    *int64
+		wantErr    string
+	}{
+		{name: "defaults"},
+		{name: "valid explicit values", maxRetries: i64(0), minWait: i64(2), maxWait: i64(15)},
+		{name: "negative max_retries", maxRetries: i64(-1), wantErr: "max_retries must be at least 0"},
+		{name: "zero retry_min_wait_seconds", minWait: i64(0), wantErr: "retry_min_wait_seconds must be at least 1 second"},
+		{name: "zero retry_max_wait_seconds", maxWait: i64(0), wantErr: "retry_max_wait_seconds must be at least 1 second"},
+		{name: "min greater than max", minWait: i64(20), maxWait: i64(10), wantErr: "retry_min_wait_seconds must not exceed retry_max_wait_seconds"},
+	}
+
+	for _, tc := range testCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var resp provider.ConfigureResponse
+			p.Configure(context.Background(), provider.ConfigureRequest{
+				Config: buildConfig(tc.maxRetries, tc.minWait, tc.maxWait),
+			}, &resp)
+
+			if tc.wantErr == "" {
+				if resp.Diagnostics.HasError() {
+					t.Fatalf("Configure() unexpected diagnostics: %v", resp.Diagnostics)
+				}
+				if resp.ResourceData == nil || resp.DataSourceData == nil {
+					t.Fatal("Configure() did not populate ResourceData/DataSourceData")
+				}
+				return
+			}
+
+			if !resp.Diagnostics.HasError() {
+				t.Fatalf("Configure() expected error containing %q, got none", tc.wantErr)
+			}
+			var combined strings.Builder
+			for _, d := range resp.Diagnostics.Errors() {
+				combined.WriteString(d.Summary())
+				combined.WriteString(" ")
+				combined.WriteString(d.Detail())
+				combined.WriteString("\n")
+			}
+			if !strings.Contains(combined.String(), tc.wantErr) {
+				t.Fatalf("Configure() diagnostics = %q, want substring %q", combined.String(), tc.wantErr)
+			}
+		})
 	}
 }

@@ -160,6 +160,83 @@ func TestLegacySiteReferenceUnknownSite(t *testing.T) {
 	}
 }
 
+func TestLegacySiteReferenceConcurrentCallsExecuteOneListSites(t *testing.T) {
+	t.Parallel()
+
+	var siteCalls sync.Mutex
+	var listSitesCount int
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/integration/v1/sites" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		siteCalls.Lock()
+		listSitesCount++
+		first := listSitesCount == 1
+		siteCalls.Unlock()
+		if first {
+			started <- struct{}{}
+			<-release
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"data":[{"id":"`+ipsSuppressionTestSite+`","internalReference":"default","name":"Default"}],"totalCount":1}`)
+	}))
+	t.Cleanup(server.Close)
+
+	c, err := New(Config{BaseURL: server.URL, APIKey: "fake-api-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const workers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	refs := make(chan string, workers)
+
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ref, err := c.resolveLegacySiteReference(context.Background(), ipsSuppressionTestSite)
+			if err != nil {
+				errs <- err
+				return
+			}
+			refs <- ref
+		}()
+	}
+
+	<-started
+	close(release)
+	wg.Wait()
+	close(errs)
+	close(refs)
+
+	for err := range errs {
+		t.Fatalf("resolveLegacySiteReference() error = %v", err)
+	}
+	count := 0
+	for ref := range refs {
+		if ref != "default" {
+			t.Fatalf("ref = %q, want default", ref)
+		}
+		count++
+	}
+	if count != workers {
+		t.Fatalf("resolved %d refs, want %d", count, workers)
+	}
+
+	siteCalls.Lock()
+	gotCalls := listSitesCount
+	siteCalls.Unlock()
+	if gotCalls != 1 {
+		t.Fatalf("ListSites called %d times under %d concurrent callers, want 1", gotCalls, workers)
+	}
+}
+
 // A read that was in flight while a write cleared the cache doesn't store its
 // result: the next read fetches again.
 func TestLegacyCacheDropsStaleReads(t *testing.T) {
