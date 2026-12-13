@@ -1176,11 +1176,7 @@ func validateWifiPresharedKeys(ctx context.Context, value types.List, at path.Pa
 func (r *wifiBroadcastResource) writeState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, siteID types.String, broadcast *client.WifiBroadcast) {
 	model, diagnostics := buildWifiBroadcastStateModel(ctx, siteID, broadcast)
 	diags.Append(diagnostics...)
-	if diags.HasError() {
-		return
-	}
-
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 // writeStateFromPlan writes API state after create/update, keeping optional
@@ -1195,7 +1191,7 @@ func (r *wifiBroadcastResource) writeStateFromPlan(ctx context.Context, state *t
 	}
 
 	preserveNullOptionalWifiAttrs(&model, plan)
-	diags.Append(state.Set(ctx, &model)...)
+	setStateIfNoError(ctx, state, diags, &model)
 }
 
 func preserveNullOptionalWifiAttrs(model *wifiBroadcastResourceModel, plan wifiBroadcastResourceModel) {
