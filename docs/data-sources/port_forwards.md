@@ -36,7 +36,7 @@ data "unifi_port_forwards" "tcp" {
 
 - `enabled` (Boolean) Optional filter for whether the port forward rule is enabled.
 - `name_regex` (String) Optional regular expression to filter port forwards by `name`.
-- `protocol` (String) Optional protocol filter, for example `tcp`, `udp`, or `tcp_udp`.
+- `protocol` (String) Optional case-sensitive protocol filter. Valid values: `tcp`, `udp`, `tcp_udp`.
 
 ### Read-Only
 

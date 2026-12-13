@@ -34,7 +34,7 @@ data "unifi_traffic_matching_lists" "ports" {
 ### Optional
 
 - `name_regex` (String) Optional regular expression to filter traffic matching lists by `name`.
-- `type` (String) Optional type filter, for example `PORTS`, `IPV4_ADDRESSES`, or `IPV6_ADDRESSES`.
+- `type` (String) Optional case-sensitive type filter. Valid values: `PORTS`, `IPV4_ADDRESSES`, `IPV6_ADDRESSES`.
 
 ### Read-Only
 

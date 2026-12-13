@@ -75,7 +75,8 @@ func (d *firewallPoliciesDataSource) Schema(_ context.Context, _ datasource.Sche
 			},
 			"action": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional firewall policy action filter, for example `ALLOW`, `BLOCK`, or `REJECT`.",
+				Validators:          []validator.String{firewallPolicyActions},
+				MarkdownDescription: "Optional case-sensitive firewall policy action filter. Valid values: `ALLOW`, `BLOCK`, `REJECT`.",
 			},
 			"firewall_policies": schema.ListNestedAttribute{
 				Computed:            true,

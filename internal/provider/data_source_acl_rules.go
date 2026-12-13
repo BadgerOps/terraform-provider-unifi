@@ -84,11 +84,13 @@ func (d *aclRulesDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 			},
 			"type": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional ACL rule type filter, for example `IPV4` or `MAC`.",
+				Validators:          []validator.String{aclRuleTypes},
+				MarkdownDescription: "Optional case-sensitive ACL rule type filter. Valid values: `IPV4`, `MAC`.",
 			},
 			"action": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional ACL rule action filter, for example `ALLOW` or `BLOCK`.",
+				Validators:          []validator.String{aclRuleActions},
+				MarkdownDescription: "Optional case-sensitive ACL rule action filter. Valid values: `ALLOW`, `BLOCK`.",
 			},
 			"acl_rules": schema.ListNestedAttribute{
 				Computed:            true,

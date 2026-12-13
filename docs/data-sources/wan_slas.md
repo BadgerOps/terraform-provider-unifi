@@ -32,7 +32,7 @@ data "unifi_wan_slas" "all" {
 
 ### Optional
 
-- `monitor_health_type` (String) Optional monitor health type filter, for example `ALL`, `ANY`, `MAJORITY`, or `CUSTOM`.
+- `monitor_health_type` (String) Optional case-sensitive monitor health type filter. Valid values: `ALL`, `ANY`, `MAJORITY`, `CUSTOM`.
 - `name_regex` (String) Optional regular expression to filter WAN SLAs by `name`.
 
 ### Read-Only

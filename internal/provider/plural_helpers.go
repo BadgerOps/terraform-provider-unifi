@@ -11,6 +11,26 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
+var (
+	deviceFeatures = stringOneOf{"switching", "accessPoint", "gateway"}
+	deviceStates   = stringOneOf{
+		"ONLINE",
+		"OFFLINE",
+		"PENDING_ADOPTION",
+		"UPDATING",
+		"GETTING_READY",
+		"ADOPTING",
+		"DELETING",
+		"CONNECTION_INTERRUPTED",
+		"ISOLATED",
+		"U5G_INCORRECT_TOPOLOGY",
+	}
+	portForwardProtocols     = stringOneOf{"tcp", "udp", "tcp_udp"}
+	vpnServerTypes           = stringOneOf{"OPENVPN", "WIREGUARD", "L2TP", "PPTP", "UID"}
+	siteToSiteVPNTunnelTypes = stringOneOf{"OPENVPN", "IPSEC", "WIREGUARD"}
+	lagTypes                 = stringOneOf{"LOCAL", "SWITCH_STACK", "MULTI_CHASSIS"}
+)
+
 func configureDataSource(request datasource.ConfigureRequest, response *datasource.ConfigureResponse) *providerData {
 	if request.ProviderData == nil {
 		return nil

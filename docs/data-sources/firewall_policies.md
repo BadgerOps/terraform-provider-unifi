@@ -34,7 +34,7 @@ data "unifi_firewall_policies" "allow" {
 
 ### Optional
 
-- `action` (String) Optional firewall policy action filter, for example `ALLOW`, `BLOCK`, or `REJECT`.
+- `action` (String) Optional case-sensitive firewall policy action filter. Valid values: `ALLOW`, `BLOCK`, `REJECT`.
 - `enabled` (Boolean) Optional filter for whether the firewall policy is enabled.
 - `name_regex` (String) Optional regular expression to filter firewall policies by `name`.
 

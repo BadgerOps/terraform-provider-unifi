@@ -63,7 +63,8 @@ func (d *networksDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 			},
 			"management": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional network management mode filter, for example `GATEWAY`, `SWITCH`, or `UNMANAGED`.",
+				Validators:          []validator.String{networkManagementModes},
+				MarkdownDescription: "Optional case-sensitive network management mode filter. Valid values: `UNMANAGED`, `GATEWAY`, `SWITCH`.",
 			},
 			"networks": schema.ListNestedAttribute{
 				Computed:            true,

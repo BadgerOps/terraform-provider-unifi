@@ -60,7 +60,8 @@ func (d *trafficMatchingListsDataSource) Schema(_ context.Context, _ datasource.
 			},
 			"type": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional type filter, for example `PORTS`, `IPV4_ADDRESSES`, or `IPV6_ADDRESSES`.",
+				Validators:          []validator.String{trafficMatchingListTypes},
+				MarkdownDescription: "Optional case-sensitive type filter. Valid values: `PORTS`, `IPV4_ADDRESSES`, `IPV6_ADDRESSES`.",
 			},
 			"traffic_matching_lists": schema.ListNestedAttribute{
 				Computed:            true,

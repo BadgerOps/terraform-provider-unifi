@@ -35,8 +35,8 @@ data "unifi_devices" "switches" {
 ### Optional
 
 - `name_regex` (String) Optional regular expression to filter devices by `name`.
-- `required_feature` (String) Optional device feature that must be present on matched devices, for example `switching`, `gateway`, or `accessPoint`.
-- `state` (String) Optional device state filter, for example `ONLINE`.
+- `required_feature` (String) Optional case-sensitive device feature that must be present on matched devices. Valid values: `switching`, `accessPoint`, `gateway`.
+- `state` (String) Optional case-sensitive device state filter. Valid values: `ONLINE`, `OFFLINE`, `PENDING_ADOPTION`, `UPDATING`, `GETTING_READY`, `ADOPTING`, `DELETING`, `CONNECTION_INTERRUPTED`, `ISOLATED`, `U5G_INCORRECT_TOPOLOGY`.
 
 ### Read-Only
 

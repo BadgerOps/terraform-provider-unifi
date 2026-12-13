@@ -66,11 +66,13 @@ func (d *devicesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			},
 			"required_feature": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional device feature that must be present on matched devices, for example `switching`, `gateway`, or `accessPoint`.",
+				Validators:          []validator.String{deviceFeatures},
+				MarkdownDescription: "Optional case-sensitive device feature that must be present on matched devices. Valid values: `switching`, `accessPoint`, `gateway`.",
 			},
 			"state": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional device state filter, for example `ONLINE`.",
+				Validators:          []validator.String{deviceStates},
+				MarkdownDescription: "Optional case-sensitive device state filter. Valid values: `ONLINE`, `OFFLINE`, `PENDING_ADOPTION`, `UPDATING`, `GETTING_READY`, `ADOPTING`, `DELETING`, `CONNECTION_INTERRUPTED`, `ISOLATED`, `U5G_INCORRECT_TOPOLOGY`.",
 			},
 			"devices": schema.ListNestedAttribute{
 				Computed:            true,

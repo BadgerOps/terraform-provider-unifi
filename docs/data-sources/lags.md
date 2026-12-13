@@ -32,7 +32,7 @@ data "unifi_lags" "all" {
 
 ### Optional
 
-- `type` (String) Optional LAG type filter, for example `SWITCH_STACK` or `MC_LAG`.
+- `type` (String) Optional case-sensitive LAG type filter. Valid values: `LOCAL`, `SWITCH_STACK`, `MULTI_CHASSIS`.
 
 ### Read-Only
 

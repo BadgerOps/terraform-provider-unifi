@@ -3,12 +3,19 @@ package provider
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/badgerops/terraform-provider-unifi/internal/client"
 )
+
+func hasDHCPReservationFixedIP(reservation client.DHCPReservation) bool {
+	return reservation.FixedIP != nil && strings.TrimSpace(*reservation.FixedIP) != ""
+}
 
 var (
 	_ datasource.DataSource              = (*dhcpReservationsDataSource)(nil)
@@ -47,7 +54,7 @@ func (d *dhcpReservationsDataSource) Metadata(_ context.Context, request datasou
 
 func (d *dhcpReservationsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, response *datasource.SchemaResponse) {
 	response.Schema = schema.Schema{
-		MarkdownDescription: "List UniFi client DHCP reservation records within a site using the legacy local Network API. Optionally filter by `name_regex` or `enabled`. Results are sorted deterministically by normalized `mac_address`.",
+		MarkdownDescription: "List UniFi client DHCP reservation records within a site using the legacy local Network API. Ordinary client records without a `fixed_ip` are omitted, while disabled reservations that still have a `fixed_ip` remain listed. Optionally filter by `name_regex` or `enabled`. Results are sorted deterministically by normalized `mac_address`.",
 		Attributes: map[string]schema.Attribute{
 			"site_id": schema.StringAttribute{
 				Required:            true,
@@ -110,6 +117,9 @@ func (d *dhcpReservationsDataSource) Read(ctx context.Context, request datasourc
 
 	items := make([]dhcpReservationItemModel, 0, len(reservations))
 	for _, reservation := range reservations {
+		if !hasDHCPReservationFixedIP(reservation) {
+			continue
+		}
 		name := ""
 		if reservation.Name != nil {
 			name = *reservation.Name

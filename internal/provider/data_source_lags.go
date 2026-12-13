@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -50,7 +51,8 @@ func (d *lagsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, r
 			},
 			"type": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional LAG type filter, for example `SWITCH_STACK` or `MC_LAG`.",
+				Validators:          []validator.String{lagTypes},
+				MarkdownDescription: "Optional case-sensitive LAG type filter. Valid values: `LOCAL`, `SWITCH_STACK`, `MULTI_CHASSIS`.",
 			},
 			"lags": schema.ListNestedAttribute{
 				Computed:            true,

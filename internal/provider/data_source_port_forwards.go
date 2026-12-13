@@ -67,7 +67,8 @@ func (d *portForwardsDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 			},
 			"protocol": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional protocol filter, for example `tcp`, `udp`, or `tcp_udp`.",
+				Validators:          []validator.String{portForwardProtocols},
+				MarkdownDescription: "Optional case-sensitive protocol filter. Valid values: `tcp`, `udp`, `tcp_udp`.",
 			},
 			"port_forwards": schema.ListNestedAttribute{
 				Computed:            true,

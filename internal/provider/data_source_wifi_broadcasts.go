@@ -76,7 +76,8 @@ func (d *wifiBroadcastsDataSource) Schema(_ context.Context, _ datasource.Schema
 			},
 			"type": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional WiFi broadcast type filter, for example `STANDARD` or `IOT_OPTIMIZED`.",
+				Validators:          []validator.String{wifiBroadcastTypes},
+				MarkdownDescription: "Optional case-sensitive WiFi broadcast type filter. Valid values: `STANDARD`, `IOT_OPTIMIZED`.",
 			},
 			"wifi_broadcasts": schema.ListNestedAttribute{
 				Computed:            true,

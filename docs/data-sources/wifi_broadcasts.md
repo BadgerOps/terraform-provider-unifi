@@ -35,7 +35,7 @@ data "unifi_wifi_broadcasts" "enabled" {
 
 - `enabled` (Boolean) Optional filter for whether the WiFi broadcast is enabled.
 - `name_regex` (String) Optional regular expression to filter WiFi broadcasts by `name`.
-- `type` (String) Optional WiFi broadcast type filter, for example `STANDARD` or `IOT_OPTIMIZED`.
+- `type` (String) Optional case-sensitive WiFi broadcast type filter. Valid values: `STANDARD`, `IOT_OPTIMIZED`.
 
 ### Read-Only
 

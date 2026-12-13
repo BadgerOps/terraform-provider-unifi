@@ -243,7 +243,11 @@ func (d *vpnServersDataSource) Schema(_ context.Context, _ datasource.SchemaRequ
 				MarkdownDescription: "Optional regular expression to filter VPN servers by `name`.",
 			},
 			"enabled": schema.BoolAttribute{Optional: true, MarkdownDescription: "Optional filter for whether the VPN server is enabled."},
-			"type":    schema.StringAttribute{Optional: true, MarkdownDescription: "Optional VPN server type filter, for example `OPENVPN` or `WIREGUARD`."},
+			"type": schema.StringAttribute{
+				Optional:            true,
+				Validators:          []validator.String{vpnServerTypes},
+				MarkdownDescription: "Optional case-sensitive VPN server type filter. Valid values: `OPENVPN`, `WIREGUARD`, `L2TP`, `PPTP`, `UID`.",
+			},
 			"vpn_servers": schema.ListNestedAttribute{
 				Computed:            true,
 				MarkdownDescription: "Matched VPN servers sorted by `id`.",
@@ -342,7 +346,11 @@ func (d *siteToSiteVPNTunnelsDataSource) Schema(_ context.Context, _ datasource.
 				Validators:          []validator.String{validRegexValidator{}},
 				MarkdownDescription: "Optional regular expression to filter site-to-site VPN tunnels by `name`.",
 			},
-			"type": schema.StringAttribute{Optional: true, MarkdownDescription: "Optional tunnel type filter."},
+			"type": schema.StringAttribute{
+				Optional:            true,
+				Validators:          []validator.String{siteToSiteVPNTunnelTypes},
+				MarkdownDescription: "Optional case-sensitive tunnel type filter. Valid values: `OPENVPN`, `IPSEC`, `WIREGUARD`.",
+			},
 			"site_to_site_vpn_tunnels": schema.ListNestedAttribute{
 				Computed:            true,
 				MarkdownDescription: "Matched site-to-site VPN tunnels sorted by `id`.",

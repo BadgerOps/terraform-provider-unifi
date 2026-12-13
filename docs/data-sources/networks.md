@@ -35,7 +35,7 @@ data "unifi_networks" "gateway" {
 ### Optional
 
 - `enabled` (Boolean) Optional filter for whether the network is enabled.
-- `management` (String) Optional network management mode filter, for example `GATEWAY`, `SWITCH`, or `UNMANAGED`.
+- `management` (String) Optional case-sensitive network management mode filter. Valid values: `UNMANAGED`, `GATEWAY`, `SWITCH`.
 - `name_regex` (String) Optional regular expression to filter networks by `name`.
 
 ### Read-Only

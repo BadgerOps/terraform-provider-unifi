@@ -36,7 +36,7 @@ data "unifi_dns_policies" "a_records" {
 
 - `domain_regex` (String) Optional regular expression to filter DNS policies by `domain`.
 - `enabled` (Boolean) Optional filter for whether the DNS policy is enabled.
-- `type` (String) Optional DNS policy type filter, for example `A_RECORD`, `AAAA_RECORD`, `CNAME_RECORD`, `TXT_RECORD`, or `FORWARD_DOMAIN`.
+- `type` (String) Optional case-sensitive DNS policy type filter. Valid values: `A_RECORD`, `AAAA_RECORD`, `CNAME_RECORD`, `MX_RECORD`, `TXT_RECORD`, `SRV_RECORD`, `FORWARD_DOMAIN`.
 
 ### Read-Only
 

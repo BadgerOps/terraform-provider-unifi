@@ -33,10 +33,10 @@ data "unifi_acl_rules" "ipv4" {
 
 ### Optional
 
-- `action` (String) Optional ACL rule action filter, for example `ALLOW` or `BLOCK`.
+- `action` (String) Optional case-sensitive ACL rule action filter. Valid values: `ALLOW`, `BLOCK`.
 - `enabled` (Boolean) Optional filter for whether the ACL rule is enabled.
 - `name_regex` (String) Optional regular expression to filter ACL rules by `name`.
-- `type` (String) Optional ACL rule type filter, for example `IPV4` or `MAC`.
+- `type` (String) Optional case-sensitive ACL rule type filter. Valid values: `IPV4`, `MAC`.
 
 ### Read-Only
 

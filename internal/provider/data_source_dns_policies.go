@@ -74,7 +74,8 @@ func (d *dnsPoliciesDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 			},
 			"type": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional DNS policy type filter, for example `A_RECORD`, `AAAA_RECORD`, `CNAME_RECORD`, `TXT_RECORD`, or `FORWARD_DOMAIN`.",
+				Validators:          []validator.String{dnsPolicyTypes},
+				MarkdownDescription: "Optional case-sensitive DNS policy type filter. Valid values: `A_RECORD`, `AAAA_RECORD`, `CNAME_RECORD`, `MX_RECORD`, `TXT_RECORD`, `SRV_RECORD`, `FORWARD_DOMAIN`.",
 			},
 			"dns_policies": schema.ListNestedAttribute{
 				Computed:            true,

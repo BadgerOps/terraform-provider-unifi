@@ -3,10 +3,14 @@ package provider
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 
@@ -203,6 +207,14 @@ func seedExtraPluralFixtures(api *mockUniFiAPI) {
 		Name:       stringPtr("nas-server"),
 	}
 	api.dhcpReservations["default"][secondDHCP.ClientID] = secondDHCP
+	thirdDHCP := client.DHCPReservation{
+		ClientID:   api.newID(),
+		MACAddress: "bb:22:33:44:55:77",
+		FixedIP:    stringPtr("10.200.0.26"),
+		Enabled:    false,
+		Name:       stringPtr("disabled-printer"),
+	}
+	api.dhcpReservations["default"][thirdDHCP.ClientID] = thirdDHCP
 
 	api.portForwards["pf-1"] = map[string]any{
 		"_id":            "pf-1",
@@ -519,8 +531,8 @@ data "unifi_lags" "one" {
   type    = "MULTI_CHASSIS"
 }
 data "unifi_lags" "none" {
-  site_id = data.unifi_site.main.id
-  type    = "UNKNOWN_TYPE"
+  site_id = data.unifi_sites.one.sites[0].id
+  type    = "LOCAL"
 }
 `, providerConfig(api.URL())),
 				Check: resource.ComposeAggregateTestCheckFunc(
@@ -572,7 +584,7 @@ data "unifi_lags" "none" {
 					// 10. dhcp_reservations (sorted by normalized MAC: 11:22... before aa:bb...)
 					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.#", "2"),
 					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.0.mac_address", "11:22:33:44:55:66"),
-					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.1.mac_address", "aa:bb:cc:dd:ee:10"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.1.mac_address", "bb:22:33:44:55:77"),
 					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.one", "dhcp_reservations.#", "1"),
 					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.one", "dhcp_reservations.0.fixed_ip", "10.200.0.25"),
 					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.none", "dhcp_reservations.#", "0"),
@@ -626,6 +638,169 @@ data "unifi_lags" "none" {
 					resource.TestCheckResourceAttr("data.unifi_lags.one", "lags.0.type", "MULTI_CHASSIS"),
 					resource.TestCheckResourceAttr("data.unifi_lags.none", "lags.#", "0"),
 				),
+			},
+		},
+	})
+}
+
+func TestAccPluralDHCPReservationsMixedClientList(t *testing.T) {
+	api := newMockUniFiAPI(t)
+	defer api.Close()
+
+	api.mu.Lock()
+	api.dhcpReservations["default"] = map[string]client.DHCPReservation{
+		"plain-nil": {
+			ClientID:   "plain-nil",
+			MACAddress: "aa:00:00:00:00:01",
+			FixedIP:    nil,
+			Enabled:    false,
+			Name:       stringPtr("plain-client-nil"),
+		},
+		"plain-empty": {
+			ClientID:   "plain-empty",
+			MACAddress: "aa:00:00:00:00:02",
+			FixedIP:    stringPtr("   "),
+			Enabled:    false,
+			Name:       stringPtr("plain-client-empty"),
+		},
+		"enabled-res": {
+			ClientID:   "enabled-res",
+			MACAddress: "aa:00:00:00:00:03",
+			FixedIP:    stringPtr("10.200.0.50"),
+			Enabled:    true,
+			Name:       stringPtr("enabled-reservation"),
+		},
+		"disabled-res": {
+			ClientID:   "disabled-res",
+			MACAddress: "aa:00:00:00:00:04",
+			FixedIP:    stringPtr("10.200.0.51"),
+			Enabled:    false,
+			Name:       stringPtr("disabled-reservation"),
+		},
+	}
+	api.mu.Unlock()
+
+	cfg := fmt.Sprintf(`%s
+data "unifi_dhcp_reservations" "all" {
+  site_id = %q
+}
+
+data "unifi_dhcp_reservations" "enabled_only" {
+  site_id = %q
+  enabled = true
+}
+
+data "unifi_dhcp_reservations" "disabled_only" {
+  site_id = %q
+  enabled = false
+}
+`, providerConfig(api.URL()), api.siteID, api.siteID, api.siteID)
+
+	runProviderUnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					// Plain clients (nil or empty fixed_ip) are skipped; both enabled and disabled reservations stay listed.
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.#", "2"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.0.mac_address", "aa:00:00:00:00:03"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.0.fixed_ip", "10.200.0.50"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.0.enabled", "true"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.1.mac_address", "aa:00:00:00:00:04"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.1.fixed_ip", "10.200.0.51"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.all", "dhcp_reservations.1.enabled", "false"),
+					// enabled = true returns only enabled reservation.
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.enabled_only", "dhcp_reservations.#", "1"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.enabled_only", "dhcp_reservations.0.mac_address", "aa:00:00:00:00:03"),
+					// enabled = false returns only disabled reservation (not plain clients).
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.disabled_only", "dhcp_reservations.#", "1"),
+					resource.TestCheckResourceAttr("data.unifi_dhcp_reservations.disabled_only", "dhcp_reservations.0.mac_address", "aa:00:00:00:00:04"),
+				),
+			},
+		},
+	})
+}
+
+func TestPluralFilterEnumValidation(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cases := []struct {
+		ds      datasource.DataSource
+		attr    string
+		valid   string
+		invalid string
+	}{
+		{NewACLRulesDataSource(), "type", "IPV4", "ipv4"},
+		{NewACLRulesDataSource(), "action", "ALLOW", "allow"},
+		{NewDevicesDataSource(), "required_feature", "switching", "SWITCHING"},
+		{NewDevicesDataSource(), "state", "ONLINE", "online"},
+		{NewDNSPoliciesDataSource(), "type", "A_RECORD", "a_record"},
+		{NewFirewallPoliciesDataSource(), "action", "ALLOW", "allow"},
+		{NewVPNServersDataSource(), "type", "WIREGUARD", "wireguard"},
+		{NewSiteToSiteVPNTunnelsDataSource(), "type", "IPSEC", "ipsec"},
+		{NewLagsDataSource(), "type", "MULTI_CHASSIS", "MC_LAG"},
+		{NewNetworksDataSource(), "management", "GATEWAY", "gateway"},
+		{NewPortForwardsDataSource(), "protocol", "tcp_udp", "TCP"},
+		{NewTrafficMatchingListsDataSource(), "type", "PORTS", "ports"},
+		{NewWANSLAsDataSource(), "monitor_health_type", "ALL", "all"},
+		{NewWifiBroadcastsDataSource(), "type", "STANDARD", "standard"},
+	}
+
+	for _, tc := range cases {
+		var metaResp datasource.MetadataResponse
+		tc.ds.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "unifi"}, &metaResp)
+
+		var schemaResp datasource.SchemaResponse
+		tc.ds.Schema(ctx, datasource.SchemaRequest{}, &schemaResp)
+		attr, ok := schemaResp.Schema.Attributes[tc.attr].(schema.StringAttribute)
+		if !ok {
+			t.Fatalf("%s.%s is not a schema.StringAttribute", metaResp.TypeName, tc.attr)
+		}
+		if len(attr.Validators) == 0 {
+			t.Fatalf("%s.%s has no validators", metaResp.TypeName, tc.attr)
+		}
+
+		for _, v := range attr.Validators {
+			var validResp validator.StringResponse
+			v.ValidateString(ctx, validator.StringRequest{
+				Path:        path.Root(tc.attr),
+				ConfigValue: types.StringValue(tc.valid),
+			}, &validResp)
+			if validResp.Diagnostics.HasError() {
+				t.Errorf("%s.%s rejected valid value %q: %v", metaResp.TypeName, tc.attr, tc.valid, validResp.Diagnostics)
+			}
+
+			var invalidResp validator.StringResponse
+			v.ValidateString(ctx, validator.StringRequest{
+				Path:        path.Root(tc.attr),
+				ConfigValue: types.StringValue(tc.invalid),
+			}, &invalidResp)
+			if !invalidResp.Diagnostics.HasError() {
+				t.Errorf("%s.%s accepted invalid value %q; expected validation error", metaResp.TypeName, tc.attr, tc.invalid)
+			}
+		}
+	}
+}
+
+func TestAccPluralDataSourcesInvalidFilter(t *testing.T) {
+	api := newMockUniFiAPI(t)
+	defer api.Close()
+
+	cfg := fmt.Sprintf(`%s
+data "unifi_firewall_policies" "bad" {
+  site_id = %q
+  action  = "allow"
+}
+`, providerConfig(api.URL()), api.siteID)
+
+	runProviderUnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      cfg,
+				ExpectError: regexp.MustCompile(`Must be one of: ALLOW, BLOCK, REJECT`),
 			},
 		},
 	})

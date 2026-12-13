@@ -498,17 +498,17 @@ func (r *dhcpReservationListResource) List(ctx context.Context, request list.Lis
 	stream.Results = func(push func(list.ListResult) bool) {
 		var emitted int64
 		for _, item := range items {
+			if !hasDHCPReservationFixedIP(item) {
+				continue
+			}
 			if request.Limit > 0 && emitted >= request.Limit {
 				return
 			}
 
 			result := request.NewListResult(ctx)
 			normalizedMAC := normalizeMACAddress(item.MACAddress)
-			if item.FixedIP != nil && strings.TrimSpace(*item.FixedIP) != "" {
-				result.DisplayName = fmt.Sprintf("%s (%s)", normalizedMAC, strings.TrimSpace(*item.FixedIP))
-			} else {
-				result.DisplayName = normalizedMAC
-			}
+			fixedIP := strings.TrimSpace(*item.FixedIP)
+			result.DisplayName = fmt.Sprintf("%s (%s)", normalizedMAC, fixedIP)
 
 			setDHCPReservationIdentity(ctx, result.Identity, &result.Diagnostics, siteID, normalizedMAC)
 			if request.IncludeResource && !result.Diagnostics.HasError() {
@@ -516,7 +516,7 @@ func (r *dhcpReservationListResource) List(ctx context.Context, request list.Lis
 					ID:         types.StringValue(dhcpReservationResourceID(siteID, normalizedMAC)),
 					SiteID:     siteIDValue,
 					MACAddress: types.StringValue(normalizedMAC),
-					FixedIP:    nullableString(item.FixedIP),
+					FixedIP:    types.StringValue(fixedIP),
 					Enabled:    types.BoolValue(item.Enabled),
 				}
 				result.Diagnostics.Append(result.Resource.Set(ctx, &model)...)

@@ -56,7 +56,8 @@ func (d *wanSLAsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			},
 			"monitor_health_type": schema.StringAttribute{
 				Optional:            true,
-				MarkdownDescription: "Optional monitor health type filter, for example `ALL`, `ANY`, `MAJORITY`, or `CUSTOM`.",
+				Validators:          []validator.String{wanSLAHealthTypes},
+				MarkdownDescription: "Optional case-sensitive monitor health type filter. Valid values: `ALL`, `ANY`, `MAJORITY`, `CUSTOM`.",
 			},
 			"wan_slas": schema.ListNestedAttribute{
 				Computed:            true,

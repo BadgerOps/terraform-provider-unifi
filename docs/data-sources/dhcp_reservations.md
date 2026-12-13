@@ -3,12 +3,12 @@
 page_title: "unifi_dhcp_reservations Data Source - unifi"
 subcategory: ""
 description: |-
-  List UniFi client DHCP reservation records within a site using the legacy local Network API. Optionally filter by name_regex or enabled. Results are sorted deterministically by normalized mac_address.
+  List UniFi client DHCP reservation records within a site using the legacy local Network API. Ordinary client records without a fixed_ip are omitted, while disabled reservations that still have a fixed_ip remain listed. Optionally filter by name_regex or enabled. Results are sorted deterministically by normalized mac_address.
 ---
 
 # unifi_dhcp_reservations (Data Source)
 
-List UniFi client DHCP reservation records within a site using the legacy local Network API. Optionally filter by `name_regex` or `enabled`. Results are sorted deterministically by normalized `mac_address`.
+List UniFi client DHCP reservation records within a site using the legacy local Network API. Ordinary client records without a `fixed_ip` are omitted, while disabled reservations that still have a `fixed_ip` remain listed. Optionally filter by `name_regex` or `enabled`. Results are sorted deterministically by normalized `mac_address`.
 
 ## Example Usage
 

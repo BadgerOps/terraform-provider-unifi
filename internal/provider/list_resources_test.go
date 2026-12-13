@@ -10,11 +10,14 @@ import (
 	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/querycheck"
 	"github.com/hashicorp/terraform-plugin-testing/querycheck/queryfilter"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 	"github.com/hashicorp/terraform-plugin-testing/tfversion"
+
+	"github.com/badgerops/terraform-provider-unifi/internal/client"
 )
 
 func TestListResourceRegistrationsAndIdentitySchemas(t *testing.T) {
@@ -628,6 +631,165 @@ resource "unifi_wan_sla" "test" {
 				ResourceName:    "unifi_wan_sla.test",
 				ImportState:     true,
 				ImportStateKind: resource.ImportBlockWithResourceIdentity,
+			},
+		},
+	})
+}
+
+func TestAccListResourcesDHCPReservationMixedClients(t *testing.T) {
+	api := newMockUniFiAPI(t)
+	defer api.Close()
+
+	api.mu.Lock()
+	api.dhcpReservations["default"] = map[string]client.DHCPReservation{
+		"plain-nil": {
+			ClientID:   "plain-nil",
+			MACAddress: "aa:00:00:00:00:01",
+			FixedIP:    nil,
+			Enabled:    false,
+			Name:       stringPtr("plain-client-nil"),
+		},
+		"plain-empty": {
+			ClientID:   "plain-empty",
+			MACAddress: "aa:00:00:00:00:02",
+			FixedIP:    stringPtr(""),
+			Enabled:    false,
+			Name:       stringPtr("plain-client-empty"),
+		},
+		"enabled-res": {
+			ClientID:   "enabled-res",
+			MACAddress: "aa:00:00:00:00:03",
+			FixedIP:    stringPtr("10.200.0.50"),
+			Enabled:    true,
+			Name:       stringPtr("enabled-reservation"),
+		},
+		"disabled-res": {
+			ClientID:   "disabled-res",
+			MACAddress: "aa:00:00:00:00:04",
+			FixedIP:    stringPtr("10.200.0.51"),
+			Enabled:    false,
+			Name:       stringPtr("disabled-reservation"),
+		},
+	}
+	api.mu.Unlock()
+
+	queryCfg := func(includeResource bool) string {
+		includeLine := ""
+		if includeResource {
+			includeLine = "\n  include_resource = true"
+		}
+		return fmt.Sprintf(`%s
+list "unifi_dhcp_reservation" "all" {
+  provider = unifi%s
+  config {
+    site_id = %q
+  }
+}
+`, providerConfig(api.URL()), includeLine, api.siteID)
+	}
+
+	siteIDCheck := knownvalue.StringExact(api.siteID)
+
+	runProviderUnitTest(t, resource.TestCase{
+		TerraformVersionChecks: []tfversion.TerraformVersionCheck{
+			tfversion.SkipBelow(tfversion.Version1_14_0),
+		},
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Query:  true,
+				Config: queryCfg(false),
+				QueryResultChecks: []querycheck.QueryResultCheck{
+					// Plain clients with nil or empty fixed_ip are skipped; enabled and disabled reservations stay listed.
+					querycheck.ExpectLength("unifi_dhcp_reservation.all", 2),
+					querycheck.ExpectResourceDisplayName("unifi_dhcp_reservation.all", queryfilter.ByResourceIdentity(map[string]knownvalue.Check{
+						"site_id":     siteIDCheck,
+						"mac_address": knownvalue.StringExact("aa:00:00:00:00:03"),
+					}), knownvalue.StringExact("aa:00:00:00:00:03 (10.200.0.50)")),
+					querycheck.ExpectResourceDisplayName("unifi_dhcp_reservation.all", queryfilter.ByResourceIdentity(map[string]knownvalue.Check{
+						"site_id":     siteIDCheck,
+						"mac_address": knownvalue.StringExact("aa:00:00:00:00:04"),
+					}), knownvalue.StringExact("aa:00:00:00:00:04 (10.200.0.51)")),
+				},
+			},
+			{
+				Query:  true,
+				Config: queryCfg(true),
+				QueryResultChecks: []querycheck.QueryResultCheck{
+					querycheck.ExpectLength("unifi_dhcp_reservation.all", 2),
+					querycheck.ExpectResourceKnownValues("unifi_dhcp_reservation.all", queryfilter.ByResourceIdentity(map[string]knownvalue.Check{
+						"site_id":     siteIDCheck,
+						"mac_address": knownvalue.StringExact("aa:00:00:00:00:03"),
+					}), []querycheck.KnownValueCheck{
+						{Path: tfjsonpath.New("fixed_ip"), KnownValue: knownvalue.StringExact("10.200.0.50")},
+						{Path: tfjsonpath.New("enabled"), KnownValue: knownvalue.Bool(true)},
+					}),
+					querycheck.ExpectResourceKnownValues("unifi_dhcp_reservation.all", queryfilter.ByResourceIdentity(map[string]knownvalue.Check{
+						"site_id":     siteIDCheck,
+						"mac_address": knownvalue.StringExact("aa:00:00:00:00:04"),
+					}), []querycheck.KnownValueCheck{
+						{Path: tfjsonpath.New("fixed_ip"), KnownValue: knownvalue.StringExact("10.200.0.51")},
+						{Path: tfjsonpath.New("enabled"), KnownValue: knownvalue.Bool(false)},
+					}),
+				},
+			},
+		},
+	})
+}
+
+func TestAccIdentityImportUpgradeFromReleasedProvider(t *testing.T) {
+	api := newMockUniFiAPI(t)
+	defer api.Close()
+
+	cfg := fmt.Sprintf(`%s
+resource "unifi_firewall_zone" "upgrade" {
+  site_id     = %q
+  name        = "upgrade-zone"
+  network_ids = []
+}
+
+resource "unifi_dhcp_reservation" "upgrade" {
+  site_id     = %q
+  mac_address = %q
+  fixed_ip    = "10.200.0.88"
+  enabled     = true
+}
+`, providerConfig(api.URL()), api.siteID, api.siteID, api.existingAdoptedDeviceMAC)
+
+	siteIDCheck := knownvalue.StringExact(api.siteID)
+
+	runProviderUnitTest(t, resource.TestCase{
+		TerraformVersionChecks: []tfversion.TerraformVersionCheck{
+			tfversion.SkipBelow(tfversion.Version1_12_0),
+		},
+		Steps: []resource.TestStep{
+			{
+				ExternalProviders: map[string]resource.ExternalProvider{
+					"unifi": {
+						Source:            "BadgerOps/unifi",
+						VersionConstraint: "0.7.0",
+					},
+				},
+				Config: cfg,
+			},
+			{
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				Config:                   cfg,
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{
+						plancheck.ExpectEmptyPlan(),
+					},
+				},
+				ConfigStateChecks: []statecheck.StateCheck{
+					statecheck.ExpectIdentity("unifi_firewall_zone.upgrade", map[string]knownvalue.Check{
+						"site_id": siteIDCheck,
+						"id":      knownvalue.NotNull(),
+					}),
+					statecheck.ExpectIdentity("unifi_dhcp_reservation.upgrade", map[string]knownvalue.Check{
+						"site_id":     siteIDCheck,
+						"mac_address": knownvalue.StringExact(normalizeMACAddress(api.existingAdoptedDeviceMAC)),
+					}),
+				},
 			},
 		},
 	})

@@ -34,7 +34,7 @@ data "unifi_vpn_servers" "all" {
 
 - `enabled` (Boolean) Optional filter for whether the VPN server is enabled.
 - `name_regex` (String) Optional regular expression to filter VPN servers by `name`.
-- `type` (String) Optional VPN server type filter, for example `OPENVPN` or `WIREGUARD`.
+- `type` (String) Optional case-sensitive VPN server type filter. Valid values: `OPENVPN`, `WIREGUARD`, `L2TP`, `PPTP`, `UID`.
 
 ### Read-Only
 

@@ -33,7 +33,7 @@ data "unifi_site_to_site_vpn_tunnels" "all" {
 ### Optional
 
 - `name_regex` (String) Optional regular expression to filter site-to-site VPN tunnels by `name`.
-- `type` (String) Optional tunnel type filter.
+- `type` (String) Optional case-sensitive tunnel type filter. Valid values: `OPENVPN`, `IPSEC`, `WIREGUARD`.
 
 ### Read-Only
 
