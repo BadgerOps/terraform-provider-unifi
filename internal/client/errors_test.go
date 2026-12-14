@@ -9,9 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestErrorFormattingAndHelpers(t *testing.T) {
@@ -197,6 +199,244 @@ func TestIsTransientAndPreSendDialError(t *testing.T) {
 			t.Parallel()
 			if got := isPreSendDialError(tc.err); got != tc.want {
 				t.Fatalf("isPreSendDialError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestErrorRedactsSensitiveFields(t *testing.T) {
+	t.Parallel()
+
+	secrets := []string{
+		"SECRET_SSH_PW",
+		"SECRET_SHA512_PW",
+		"SECRET_API_TOKEN",
+		"SECRET_SNMP_COMMUNITY",
+		"SECRET_WIFI_PASS",
+		"SECRET_X_PASSPHRASE",
+		"SECRET_GENERIC_PASSWORD",
+		"SECRET_RADIUS_SECRET",
+		"SECRET_ACCESS_TOKEN",
+		"SECRET_PRIVATE_KEY",
+		"SECRET_KEY_DATA",
+		"SECRET_PSK_ENTRY",
+		"SECRET_MIXED_CASE",
+	}
+
+	body := `{` +
+		`"meta":{"rc":"error","msg":"api.err.Invalid","mac":"aa:bb:cc:dd:ee:ff","validationError":{"field":"dst_port","pattern":"port"}},` +
+		`"detail":"controller diagnostic",` +
+		`"data":[{` +
+		`"key":"mgmt",` +
+		`"x_ssh_password":"SECRET_SSH_PW",` +
+		`"x_ssh_sha512passwd":"SECRET_SHA512_PW",` +
+		`"x_api_token":"SECRET_API_TOKEN",` +
+		`"community":"SECRET_SNMP_COMMUNITY",` +
+		`"passphrase":"SECRET_WIFI_PASS",` +
+		`"x_passphrase":"SECRET_X_PASSPHRASE",` +
+		`"password":"SECRET_GENERIC_PASSWORD",` +
+		`"secret":"SECRET_RADIUS_SECRET",` +
+		`"token":"SECRET_ACCESS_TOKEN",` +
+		`"private_key":"SECRET_PRIVATE_KEY",` +
+		`"key_data":"SECRET_KEY_DATA",` +
+		`"preshared_keys":[{"passphrase":"SECRET_PSK_ENTRY"}],` +
+		`"PassPhrase":"SECRET_MIXED_CASE"` +
+		`}]}`
+
+	cases := []struct {
+		name string
+		err  *Error
+	}{
+		{
+			name: "code and message",
+			err: &Error{
+				StatusCode: http.StatusBadRequest,
+				Code:       "error",
+				Message:    "api.err.Invalid",
+				Body:       body,
+			},
+		},
+		{
+			name: "message only",
+			err: &Error{
+				StatusCode: http.StatusBadRequest,
+				Message:    "api.err.Invalid",
+				Body:       body,
+			},
+		},
+		{
+			name: "raw body only",
+			err: &Error{
+				StatusCode: http.StatusBadRequest,
+				Body:       body,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.err.Error()
+			for _, secret := range secrets {
+				if strings.Contains(got, secret) {
+					t.Fatalf("Error() leaked secret %q in %q", secret, got)
+				}
+			}
+			if !strings.Contains(got, redactedValue) {
+				t.Fatalf("Error() = %q, want %q", got, redactedValue)
+			}
+			for _, preserved := range []string{
+				`"key":"mgmt"`,
+				`"mac":"aa:bb:cc:dd:ee:ff"`,
+				`"field":"dst_port"`,
+				`"detail":"controller diagnostic"`,
+			} {
+				if !strings.Contains(got, preserved) {
+					t.Fatalf("Error() = %q, missing non-sensitive diagnostic %q", got, preserved)
+				}
+			}
+		})
+	}
+}
+
+func TestErrorBodyTruncation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("oversized plain text", func(t *testing.T) {
+		t.Parallel()
+		raw := strings.Repeat("a", maxErrorBodyBytes+500)
+		got := sanitizeErrorBody(raw)
+		if len(got) > maxErrorBodyBytes {
+			t.Fatalf("len(sanitizeErrorBody) = %d, want <= %d", len(got), maxErrorBodyBytes)
+		}
+		if !strings.HasSuffix(got, truncatedBodySuffix) {
+			t.Fatalf("sanitizeErrorBody() = %q, want suffix %q", got, truncatedBodySuffix)
+		}
+	})
+
+	t.Run("oversized HTML body", func(t *testing.T) {
+		t.Parallel()
+		raw := "<html><body><h1>502 Bad Gateway</h1><p>" + strings.Repeat("error ", 400) + "</p></body></html>"
+		err := &Error{StatusCode: http.StatusBadGateway, Body: raw}
+		got := err.Error()
+		if !strings.Contains(got, "<html><body><h1>502 Bad Gateway</h1>") || !strings.HasSuffix(got, truncatedBodySuffix) {
+			t.Fatalf("Error() = %q, want HTML prefix and truncation suffix", got)
+		}
+	})
+
+	t.Run("oversized JSON redacts before truncation", func(t *testing.T) {
+		t.Parallel()
+		raw := `{"passphrase":"MARKER_EARLY_SECRET","zzz_padding":"` + strings.Repeat("z", maxErrorBodyBytes+500) + `"}`
+		got := sanitizeErrorBody(raw)
+		if strings.Contains(got, "MARKER_EARLY_SECRET") {
+			t.Fatalf("sanitizeErrorBody leaked secret before truncation: %q", got)
+		}
+		if !strings.Contains(got, redactedValue) {
+			t.Fatalf("sanitizeErrorBody() = %q, want %q", got, redactedValue)
+		}
+		if len(got) > maxErrorBodyBytes || !strings.HasSuffix(got, truncatedBodySuffix) {
+			t.Fatalf("sanitizeErrorBody() len=%d, want <= %d with truncation suffix", len(got), maxErrorBodyBytes)
+		}
+	})
+
+	t.Run("multi-byte UTF-8 boundary", func(t *testing.T) {
+		t.Parallel()
+		// 3-byte UTF-8 rune repeated to cross the truncation boundary mid-rune.
+		raw := strings.Repeat("→", maxErrorBodyBytes)
+		got := sanitizeErrorBody(raw)
+		if !utf8.ValidString(got) {
+			t.Fatalf("sanitizeErrorBody produced invalid UTF-8")
+		}
+		if len(got) > maxErrorBodyBytes || !strings.HasSuffix(got, truncatedBodySuffix) {
+			t.Fatalf("sanitizeErrorBody() len=%d, want <= %d with truncation suffix", len(got), maxErrorBodyBytes)
+		}
+	})
+
+	t.Run("small truncation limit", func(t *testing.T) {
+		t.Parallel()
+		if got := truncateErrorBody("hello world", 5); got != truncatedBodySuffix[:5] {
+			t.Fatalf("truncateErrorBody() = %q, want %q", got, truncatedBodySuffix[:5])
+		}
+	})
+}
+
+func TestClientErrorBodyRedactionEndToEnd(t *testing.T) {
+	t.Parallel()
+
+	t.Run("UpdateSiteSetting redacts SSH password and API token on HTTP 400", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == http.MethodGet && r.URL.Path == "/integration/v1/sites":
+				_, _ = fmt.Fprint(w, `{"data":[{"id":"`+testSiteID+`","internalReference":"default","name":"Default"}],"totalCount":1}`)
+			case r.Method == http.MethodGet && r.URL.Path == "/proxy/network/api/s/default/get/setting/mgmt":
+				_, _ = fmt.Fprint(w, `{"meta":{"rc":"ok"},"data":[{"key":"mgmt","x_ssh_enabled":false}]}`)
+			case r.Method == http.MethodPut && r.URL.Path == "/proxy/network/api/s/default/set/setting/mgmt":
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprint(w, `{"meta":{"rc":"error","msg":"api.err.Invalid"},"data":[{"key":"mgmt","x_ssh_password":"MARKER_SSH_SECRET_VALUE","x_api_token":"MARKER_API_TOKEN_VALUE"}]}`)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+
+		c, err := New(Config{BaseURL: server.URL, APIKey: "test-key"})
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		_, err = c.UpdateSiteSetting(context.Background(), testSiteID, "mgmt", map[string]any{"x_ssh_enabled": true})
+		if err == nil {
+			t.Fatal("UpdateSiteSetting() error = nil, want error")
+		}
+		msg := err.Error()
+		for _, leaked := range []string{"MARKER_SSH_SECRET_VALUE", "MARKER_API_TOKEN_VALUE"} {
+			if strings.Contains(msg, leaked) {
+				t.Fatalf("UpdateSiteSetting() error leaked %q: %s", leaked, msg)
+			}
+		}
+		if !strings.Contains(msg, redactedValue) || !strings.Contains(msg, "api.err.Invalid") || !strings.Contains(msg, `"key":"mgmt"`) {
+			t.Fatalf("UpdateSiteSetting() error = %q, want redacted value and diagnostic detail", msg)
+		}
+	})
+
+	for _, tc := range []struct {
+		name   string
+		status int
+		marker string
+	}{
+		{name: "CreateWifiBroadcast HTTP 400", status: http.StatusBadRequest, marker: "MARKER_WIFI_PASSPHRASE_400"},
+		{name: "CreateWifiBroadcast unexpected HTTP 200", status: http.StatusOK, marker: "MARKER_WIFI_PASSPHRASE_200"},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodPost && r.URL.Path == "/integration/v1/sites/"+testSiteID+"/wifi/broadcasts" {
+					w.WriteHeader(tc.status)
+					_, _ = fmt.Fprintf(w, `{"securityConfiguration":{"passphrase":%q}}`, tc.marker)
+					return
+				}
+				http.NotFound(w, r)
+			}))
+			defer server.Close()
+
+			c, err := New(Config{BaseURL: server.URL, APIKey: "test-key"})
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
+			_, err = c.CreateWifiBroadcast(context.Background(), testSiteID, WifiBroadcast{Name: "test-ssid", Enabled: true})
+			if err == nil {
+				t.Fatal("CreateWifiBroadcast() error = nil, want error")
+			}
+			msg := err.Error()
+			if strings.Contains(msg, tc.marker) {
+				t.Fatalf("CreateWifiBroadcast() error leaked %q: %s", tc.marker, msg)
+			}
+			if !strings.Contains(msg, redactedValue) {
+				t.Fatalf("CreateWifiBroadcast() error = %q, want %q", msg, redactedValue)
 			}
 		})
 	}

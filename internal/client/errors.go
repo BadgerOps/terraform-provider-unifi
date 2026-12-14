@@ -4,13 +4,42 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"syscall"
+	"unicode/utf8"
 )
+
+const (
+	maxErrorBodyBytes   = 1024
+	redactedValue       = "[REDACTED]"
+	truncatedBodySuffix = "...[truncated]"
+)
+
+var sensitiveKeySubstrings = []string{
+	"passphrase",
+	"password",
+	"passwd",
+	"secret",
+	"token",
+	"community",
+	"private_key",
+	"privatekey",
+	"key_data",
+	"keydata",
+	"api_key",
+	"apikey",
+	"preshared_key",
+	"presharedkey",
+	"pre_shared_key",
+	"authorization",
+	"credential",
+}
 
 type Error struct {
 	StatusCode int
@@ -28,7 +57,7 @@ func (e *Error) Error() string {
 	case e.Message != "":
 		return fmt.Sprintf("unifi API error: status=%d message=%s%s", e.StatusCode, e.Message, e.bodySuffix())
 	default:
-		return fmt.Sprintf("unifi API error: status=%d body=%s", e.StatusCode, e.Body)
+		return fmt.Sprintf("unifi API error: status=%d body=%s", e.StatusCode, sanitizeErrorBody(e.Body))
 	}
 }
 
@@ -38,7 +67,93 @@ func (e *Error) bodySuffix() string {
 	if e.Body == "" || e.Body == e.Message {
 		return ""
 	}
-	return " body=" + e.Body
+	return " body=" + sanitizeErrorBody(e.Body)
+}
+
+// sanitizeErrorBody redacts sensitive JSON fields and caps the formatted body
+// length so controller error responses cannot leak secrets or flood diagnostics.
+func sanitizeErrorBody(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	return truncateErrorBody(redactJSONBody(raw), maxErrorBodyBytes)
+}
+
+func redactJSONBody(raw string) string {
+	if !json.Valid([]byte(raw)) {
+		return raw
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var parsed any
+	if err := dec.Decode(&parsed); err != nil {
+		return raw
+	}
+	redacted, changed := redactJSONValue(parsed)
+	if !changed {
+		return raw
+	}
+	encoded, err := json.Marshal(redacted)
+	if err != nil {
+		return raw
+	}
+	return string(encoded)
+}
+
+func redactJSONValue(v any) (any, bool) {
+	switch typed := v.(type) {
+	case map[string]any:
+		changed := false
+		for k, val := range typed {
+			if isSensitiveKey(k) {
+				typed[k] = redactedValue
+				changed = true
+				continue
+			}
+			next, childChanged := redactJSONValue(val)
+			if childChanged {
+				typed[k] = next
+				changed = true
+			}
+		}
+		return typed, changed
+	case []any:
+		changed := false
+		for i, item := range typed {
+			next, childChanged := redactJSONValue(item)
+			if childChanged {
+				typed[i] = next
+				changed = true
+			}
+		}
+		return typed, changed
+	default:
+		return v, false
+	}
+}
+
+func isSensitiveKey(key string) bool {
+	lower := strings.ToLower(key)
+	for _, substr := range sensitiveKeySubstrings {
+		if strings.Contains(lower, substr) {
+			return true
+		}
+	}
+	return false
+}
+
+func truncateErrorBody(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	if maxBytes <= len(truncatedBodySuffix) {
+		return truncatedBodySuffix[:maxBytes]
+	}
+	limit := maxBytes - len(truncatedBodySuffix)
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit] + truncatedBodySuffix
 }
 
 func IsNotFound(err error) bool {
