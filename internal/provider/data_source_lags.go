@@ -124,5 +124,5 @@ func (d *lagsDataSource) Read(ctx context.Context, request datasource.ReadReques
 	}
 
 	state.Lags = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }

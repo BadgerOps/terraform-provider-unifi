@@ -250,5 +250,5 @@ func (d *wifiBroadcastsDataSource) Read(ctx context.Context, request datasource.
 	}
 
 	state.WifiBroadcasts = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }

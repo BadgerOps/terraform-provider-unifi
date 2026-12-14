@@ -151,7 +151,7 @@ func (d *switchStackDataSource) Read(ctx context.Context, request datasource.Rea
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesSwitchStackLookup(state switchStackDataSourceModel, stack client.SwitchStack) bool {

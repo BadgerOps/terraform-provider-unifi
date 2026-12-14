@@ -147,5 +147,5 @@ func (d *portForwardsDataSource) Read(ctx context.Context, request datasource.Re
 	}
 
 	state.PortForwards = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }

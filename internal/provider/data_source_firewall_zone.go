@@ -128,7 +128,7 @@ func (d *firewallZoneDataSource) Read(ctx context.Context, request datasource.Re
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesFirewallZone(state firewallZoneDataSourceModel, zone client.FirewallZone) bool {

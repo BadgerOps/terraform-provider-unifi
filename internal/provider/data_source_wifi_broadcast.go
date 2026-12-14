@@ -273,5 +273,5 @@ func (d *wifiBroadcastDataSource) Read(ctx context.Context, request datasource.R
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &model)
 }

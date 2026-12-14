@@ -165,5 +165,5 @@ func (d *devicesDataSource) Read(ctx context.Context, request datasource.ReadReq
 	}
 
 	state.Devices = items
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }

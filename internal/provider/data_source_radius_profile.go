@@ -105,7 +105,7 @@ func (d *radiusProfileDataSource) Read(ctx context.Context, request datasource.R
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &state)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &state)
 }
 
 func matchesRadiusProfileLookup(state radiusProfileDataSourceModel, profile client.RadiusProfile) bool {

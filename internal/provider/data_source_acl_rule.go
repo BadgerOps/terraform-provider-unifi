@@ -197,5 +197,5 @@ func (d *aclRuleDataSource) Read(ctx context.Context, request datasource.ReadReq
 		return
 	}
 
-	response.Diagnostics.Append(response.State.Set(ctx, &model)...)
+	setStateIfNoError(ctx, &response.State, &response.Diagnostics, &model)
 }
